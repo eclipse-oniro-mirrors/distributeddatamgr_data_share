@@ -110,7 +110,7 @@ ohos_rust_shared_ffi("datashare_ani_rs") {
 
 generate_static_abc("datashare_ani_abc") {
   base_url = "ets"
-  files = [ "ets/@ohos.data.dataShare.ets" ]
+  files = [ "ets/@ohos.data.dataShare.ats" ]
   dst_file = "$target_out_dir/datashareAni.abc"
   out_puts = [ "$target_out_dir/datashareAni.abc" ]
   is_boot_abc = "True"
@@ -127,7 +127,7 @@ ohos_prebuilt_etc("datashare_ani_abc_etc") {
 
 generate_static_abc("datashare_predicates_ani_abc") {
   base_url = "ets"
-  files = [ "ets/@ohos.data.dataSharePredicates.ets" ]
+  files = [ "ets/@ohos.data.dataSharePredicates.ats" ]
   dst_file = "$target_out_dir/dataSharePredicatesAni.abc"
   out_puts = [ "$target_out_dir/dataSharePredicatesAni.abc" ]
   is_boot_abc = "True"
@@ -144,7 +144,7 @@ ohos_prebuilt_etc("datashare_predicates_ani_abc_etc") {
 
 generate_static_abc("datashare_resultset_ani_abc") {
   base_url = "ets"
-  files = [ "ets/@ohos.data.DataShareResultSet.ets" ]
+  files = [ "ets/@ohos.data.DataShareResultSet.ats" ]
   dst_file = "$target_out_dir/DataShareResultSetAni.abc"
   out_puts = [ "$target_out_dir/DataShareResultSetAni.abc" ]
   is_boot_abc = "True"
@@ -161,7 +161,7 @@ ohos_prebuilt_etc("datashare_resultset_ani_abc_etc") {
 
 generate_static_abc("datashare_extension_ability_ani_abc") {
   base_url = "ets"
-  files = [ "ets/@ohos.application.DataShareExtensionAbility.ets" ]
+  files = [ "ets/@ohos.application.DataShareExtensionAbility.ats" ]
   dst_file = "$target_out_dir/DataShareExtensionAbilityAni.abc"
   out_puts = [ "$target_out_dir/DataShareExtensionAbilityAni.abc" ]
   is_boot_abc = "True"
