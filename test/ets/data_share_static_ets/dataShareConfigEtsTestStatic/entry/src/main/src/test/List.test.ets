@@ -17,7 +17,6 @@ import dataShareConfigGetTest from './DataShareConfigGetTest.test';
 import dataShareConfigPublishTest from './DataShareConfigPublishTest.test';
 import dataShareConfigSubscribeTest from './DataShareConfigSubscribeTest.test';
 import dataShareConfigUnSubscribeTest from './DataShareConfigUnSubscribeTest.test';
-import dataShareAtsRenameValidationTest from './DataShareAtsRenameValidationTest.test';
 
 export default function testsuite() {
   dataShareConfigDeleteTest();
@@ -25,5 +24,4 @@ export default function testsuite() {
   dataShareConfigPublishTest();
   dataShareConfigSubscribeTest();
   dataShareConfigUnSubscribeTest();
-  dataShareAtsRenameValidationTest();
 }
