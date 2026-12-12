@@ -22,15 +22,26 @@
 #include <cinttypes>
 
 #include "datashare_result_set.h"
+#include "datashare_error_impl.h"
 #include "datashare_js_utils.h"
+#include "ipc_skeleton.h"
 #include "string_ex.h"
 #include "datashare_log.h"
+#include "tokenid_kit.h"
 
 namespace OHOS {
 namespace DataShare {
 using namespace std::chrono;
 constexpr int MAX_INPUT_COUNT = 10;
+static constexpr int EXCEPTION_SYSTEMAPP_CHECK = 202;
 static napi_ref __thread ctorRef_ = nullptr;
+
+static bool IsSystemApp()
+{
+    uint64_t tokenId = IPCSkeleton::GetSelfTokenID();
+    return Security::AccessToken::TokenIdKit::IsSystemAppByFullTokenID(tokenId);
+}
+
 napi_value DataShareResultSetProxy::NewInstance(napi_env env, std::shared_ptr<DataShareResultSet> resultSet)
 {
     napi_value cons = GetConstructor(env);
@@ -95,6 +106,8 @@ napi_value DataShareResultSetProxy::GetConstructor(napi_env env)
         DECLARE_NAPI_FUNCTION("getColumnIndex", GetColumnIndex),
         DECLARE_NAPI_FUNCTION("getColumnName", GetColumnName),
         DECLARE_NAPI_FUNCTION("getDataType", GetDataType),
+        DECLARE_NAPI_FUNCTION("getRow", GetRow),
+        DECLARE_NAPI_FUNCTION("getRows", GetRows),
 
         DECLARE_NAPI_GETTER("columnNames", GetAllColumnNames),
         DECLARE_NAPI_GETTER("columnCount", GetColumnCount),
@@ -506,6 +519,108 @@ napi_value DataShareResultSetProxy::IsClosed(napi_env env, napi_callback_info in
     napi_value output;
     napi_get_boolean(env, result, &output);
     return output;
+}
+
+napi_value DataShareResultSetProxy::GetRow(napi_env env, napi_callback_info info)
+{
+    if (!IsSystemApp()) {
+        napi_throw_business_error(env, EXCEPTION_SYSTEMAPP_CHECK, "not system app");
+        return nullptr;
+    }
+    DataShareValuesBucket valuesBucket;
+    std::shared_ptr<DataShareResultSet> innerResultSet = GetInnerResultSet(env, info);
+    if (innerResultSet == nullptr) {
+        napi_throw_business_error(env, Error::EXCEPTION_RESULT_SET_CLOSED,
+            "The DataShareResultSet instance is already closed.");
+        return nullptr;
+    }
+    int errCode = innerResultSet->GetRow(valuesBucket);
+    if (errCode == E_ERROR) {
+        LOG_ERROR("GetRow failed, errCode is E_ERROR.");
+        napi_throw_business_error(env, Error::EXCEPTION_RESULT_SET_EMPTY_OR_OUT_OF_BOUNDS,
+            "The DataShareResultSet is empty or the row index is out of bounds.");
+        return nullptr;
+    }
+    if (errCode != E_OK) {
+        LOG_ERROR("GetRow failed, errCode is %{public}d", errCode);
+        napi_throw_business_error(env, Error::EXCEPTION_RESULT_SET_INTERNAL, "Internal error.");
+        return nullptr;
+    }
+    return DataShareJSUtils::Convert2JSValue(env, valuesBucket);
+}
+
+napi_status DataShareResultSetProxy::ParseGetRowsArgs(napi_env env, size_t argc, napi_value *argv,
+    napi_value self, DataShareResultSetContext *context)
+{
+    if (!IsSystemApp()) {
+        context->error = std::make_shared<BusinessError>(EXCEPTION_SYSTEMAPP_CHECK, "not system app");
+        return napi_ok;
+    }
+    DataShareResultSetProxy *resultSet = nullptr;
+    napi_unwrap(env, self, reinterpret_cast<void **>(&resultSet));
+    if (resultSet != nullptr) {
+        context->resultSet = resultSet->GetInstance();
+    }
+    if (context->resultSet == nullptr) {
+        LOG_ERROR("Inner ResultSet is nullptr!");
+        context->error = std::make_shared<ResultSetClosedError>();
+        return napi_ok;
+    }
+    if (argc > 0) {
+        napi_valuetype maxCountType = napi_undefined;
+        napi_typeof(env, argv[0], &maxCountType);
+        if (maxCountType != napi_number || napi_get_value_int32(env, argv[0], &context->maxCount) != napi_ok) {
+            context->error = std::make_shared<ResultSetInvalidArgsError>();
+            return napi_ok;
+        }
+    }
+    if (argc > 1) {
+        napi_valuetype type = napi_undefined;
+        napi_typeof(env, argv[1], &type);
+        if (type != napi_undefined) {
+            if (type != napi_number || napi_get_value_int32(env, argv[1], &context->position) != napi_ok ||
+                context->position < 0) {
+                context->error = std::make_shared<ResultSetInvalidArgsError>();
+                return napi_ok;
+            }
+        }
+    }
+    return napi_ok;
+}
+
+napi_value DataShareResultSetProxy::GetRows(napi_env env, napi_callback_info info)
+{
+    auto context = std::make_shared<DataShareResultSetContext>();
+    auto input = [context](napi_env env, size_t argc, napi_value *argv, napi_value self) -> napi_status {
+        return ParseGetRowsArgs(env, argc, argv, self, context.get());
+    };
+    auto output = [context](napi_env env, napi_value *result) -> napi_status {
+        if (context->error != nullptr) {
+            return napi_generic_failure;
+        }
+        *result = DataShareJSUtils::Convert2JSValue(env, context->resultBuckets);
+        return napi_ok;
+    };
+    auto exec = [context](AsyncCall::Context *ctx) {
+        auto *self = static_cast<DataShareResultSetContext *>(ctx);
+        if (self->error != nullptr || self->resultSet == nullptr) {
+            return;
+        }
+        int errCode = self->resultSet->GetRows(self->maxCount, self->position, self->resultBuckets);
+        if (errCode == E_RESULTSET_INVALID) {
+            LOG_ERROR("GetRows failed, errCode is E_RESULTSET_INVALID");
+            self->error = std::make_shared<ResultSetInvalidArgsError>();
+        } else if (errCode == E_RESULTSET_OUT_OF_RANGE) {
+            LOG_ERROR("GetRows failed, errCode is E_RESULTSET_OUT_OF_RANGE");
+            self->error = std::make_shared<ResultSetEmptyOrOutOfBoundsError>();
+        } else if (errCode != E_OK) {
+            LOG_ERROR("GetRows failed, errCode is %{public}d", errCode);
+            self->error = std::make_shared<ResultSetInternalError>();
+        }
+    };
+    context->SetAction(std::move(input), std::move(output));
+    AsyncCall asyncCall(env, info, context);
+    return asyncCall.Call(env, exec);
 }
 } // namespace DataShare
 } // namespace OHOS

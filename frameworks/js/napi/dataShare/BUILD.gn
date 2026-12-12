@@ -43,6 +43,8 @@ ohos_shared_library("datashare_jscommon") {
     "${datashare_common_napi_path}/src/datashare_predicates_proxy.cpp",
     "${datashare_common_napi_path}/src/datashare_result_set_proxy.cpp",
     "${datashare_common_napi_path}/src/napi_datashare_values_bucket.cpp",
+    "${datashare_common_napi_path}/src/async_call.cpp",
+    "${datashare_common_napi_path}/src/datashare_error_impl.cpp",
     "${datashare_common_native_path}/src/datashare_string_utils.cpp",
   ]
 
@@ -57,6 +59,9 @@ ohos_shared_library("datashare_jscommon") {
 
   external_deps = [
     "ability_base:zuri",
+    "ability_runtime:napi_common",
+    "ability_runtime:abilitykit_native",
+    "access_token:libtokenid_sdk",
     "c_utils:utils",
     "hilog:libhilog",
     "hisysevent:libhisysevent",
@@ -93,7 +98,7 @@ ohos_shared_library("datashare") {
   sources = [
     "${datashare_common_napi_path}/src/datashare_error_impl.cpp",
     "${datashare_common_native_path}/src/datashare_string_utils.cpp",
-    "${datashare_napi_path}/dataShare/src/async_call.cpp",
+    "${datashare_common_napi_path}/src/async_call.cpp",
     "${datashare_napi_path}/dataShare/src/napi_datashare_const_properties.cpp",
     "${datashare_napi_path}/dataShare/src/napi_datashare_helper.cpp",
     "${datashare_napi_path}/dataShare/src/napi_dataproxy_handle.cpp",

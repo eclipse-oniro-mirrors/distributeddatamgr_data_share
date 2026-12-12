@@ -65,6 +65,11 @@ ani_constructor!(
         "close" : result_set::close,
         "getColumnName" : result_set::get_column_name,
         "getDataType" : result_set::get_data_type,
+        "getRow" : result_set::get_row,
+    ]
+    namespace "@ohos.data.DataShareResultSet.ResultSet"
+    [
+        "native_getRows" : result_set::native_get_rows,
     ]
     class "@ohos.data.dataSharePredicates.dataSharePredicates.DataSharePredicates"
     [

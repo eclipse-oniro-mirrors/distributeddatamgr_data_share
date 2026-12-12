@@ -119,5 +119,45 @@ int NoPermissionAccessUriError::GetCode() const
 {
     return EXCEPTION_NO_PERMISSION_ACCESS_URI;
 }
+
+std::string ResultSetInternalError::GetMessage() const
+{
+    return "Internal error. Possible causes: System error.";
+}
+
+int ResultSetInternalError::GetCode() const
+{
+    return EXCEPTION_RESULT_SET_INTERNAL;
+}
+
+std::string ResultSetClosedError::GetMessage() const
+{
+    return "The DataShareResultSet instance is already closed.";
+}
+
+int ResultSetClosedError::GetCode() const
+{
+    return EXCEPTION_RESULT_SET_CLOSED;
+}
+
+std::string ResultSetEmptyOrOutOfBoundsError::GetMessage() const
+{
+    return "The DataShareResultSet is empty or the row index is out of bounds.";
+}
+
+int ResultSetEmptyOrOutOfBoundsError::GetCode() const
+{
+    return EXCEPTION_RESULT_SET_EMPTY_OR_OUT_OF_BOUNDS;
+}
+
+std::string ResultSetInvalidArgsError::GetMessage() const
+{
+    return "Invalid arguments. Possible causes: The input arguments are out of the valid range.";
+}
+
+int ResultSetInvalidArgsError::GetCode() const
+{
+    return EXCEPTION_RESULT_SET_INVALID_ARGS;
+}
 } // namespace DataShare
 } // namespace OHOS

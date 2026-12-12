@@ -32,6 +32,11 @@ public:
     static const int EXCEPTION_PROXY_PARAMETER_CHECK = 15700014;
     static const int EXCEPTION_NO_PERMISSION_ACCESS_URI = 15700015;
     static const int EXCEPTION_SUBSCRIBERS_SIZE_INVALID = 15700016;
+    // DataShareResultSet error codes
+    static const int EXCEPTION_RESULT_SET_INTERNAL = 15600000;
+    static const int EXCEPTION_RESULT_SET_CLOSED = 15600001;
+    static const int EXCEPTION_RESULT_SET_EMPTY_OR_OUT_OF_BOUNDS = 15600002;
+    static const int EXCEPTION_RESULT_SET_INVALID_ARGS = 15600003;
     virtual ~Error() {};
     virtual std::string GetMessage() const = 0;
     virtual int GetCode() const = 0;

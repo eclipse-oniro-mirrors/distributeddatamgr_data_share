@@ -98,6 +98,34 @@ public:
     std::string GetMessage() const override;
     int GetCode() const override;
 };
+
+class ResultSetInternalError : public Error {
+public:
+    ResultSetInternalError() = default;
+    std::string GetMessage() const override;
+    int GetCode() const override;
+};
+
+class ResultSetClosedError : public Error {
+public:
+    ResultSetClosedError() = default;
+    std::string GetMessage() const override;
+    int GetCode() const override;
+};
+
+class ResultSetEmptyOrOutOfBoundsError : public Error {
+public:
+    ResultSetEmptyOrOutOfBoundsError() = default;
+    std::string GetMessage() const override;
+    int GetCode() const override;
+};
+
+class ResultSetInvalidArgsError : public Error {
+public:
+    ResultSetInvalidArgsError() = default;
+    std::string GetMessage() const override;
+    int GetCode() const override;
+};
 } // namespace DataShare
 } // namespace OHOS
 #endif // DATASHARE_ERROR_IMPL_H

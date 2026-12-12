@@ -346,5 +346,247 @@ HWTEST_F(DataShareResultSetTest, ResultSet_ShareBlock_Test_001, TestSize.Level0)
     LOG_INFO("[ttt] ResultSet_ShareBlock_Test_001::End");
 }
 
+/**
+ * @tc.name: ResultSet_GetRow_Test_001
+ * @tc.desc: Test DataShareResultSet::GetRow on the first row of a non-empty result set.
+ * @tc.type: FUNC
+ * @tc.require: NA
+ * @tc.precon: g_datashareResultSetHelper is initialized and SLIENT_ACCESS_URI maps to an existing table.
+ * @tc.step: Insert one row, query, GoToFirstRow, call GetRow, verify the bucket values.
+ * @tc.expect: GetRow returns E_OK and the bucket contains the inserted values.
+ */
+HWTEST_F(DataShareResultSetTest, ResultSet_GetRow_Test_001, TestSize.Level1)
+{
+    LOG_INFO("ResultSet_GetRow_Test_001::Start");
+    auto helper = g_datashareResultSetHelper;
+    Uri uri(SLIENT_ACCESS_URI);
+
+    DataShare::DataShareValuesBucket inputBucket;
+    inputBucket.Put(TBL_STU_NAME, "zhangsan");
+    inputBucket.Put(TBL_STU_AGE, static_cast<int64_t>(30));
+    auto [errCode, retVal] = helper->InsertEx(uri, inputBucket);
+    EXPECT_EQ(errCode, 0);
+    EXPECT_GT(retVal, 0);
+
+    DataShare::DataSharePredicates predicates;
+    predicates.EqualTo(TBL_STU_NAME, "zhangsan");
+    vector<string> columns;
+    auto resultSet = helper->Query(uri, predicates, columns);
+    ASSERT_NE(resultSet, nullptr);
+    EXPECT_EQ(resultSet->GoToFirstRow(), E_OK);
+
+    DataShare::DataShareValuesBucket rowBucket;
+    EXPECT_EQ(resultSet->GetRow(rowBucket), E_OK);
+    bool valid = false;
+    auto nameObj = rowBucket.Get(TBL_STU_NAME, valid);
+    auto nameVal = std::get_if<std::string>(&nameObj.value);
+    EXPECT_TRUE(valid && nameVal != nullptr && *nameVal == "zhangsan");
+
+    auto [errCode2, retVal2] = helper->DeleteEx(uri, predicates);
+    EXPECT_EQ(errCode2, 0);
+    EXPECT_GT(retVal2, 0);
+    LOG_INFO("ResultSet_GetRow_Test_001::End");
+}
+
+/**
+ * @tc.name: ResultSet_GetRows_Test_001
+ * @tc.desc: Test DataShareResultSet::GetRows on a non-empty result set.
+ * @tc.type: FUNC
+ * @tc.require: NA
+ * @tc.precon: g_datashareResultSetHelper is initialized and SLIENT_ACCESS_URI maps to an existing table.
+ * @tc.step: Insert 3 rows, query, GoToFirstRow, call GetRows(3), verify buckets count and values.
+ * @tc.expect: GetRows returns E_OK and the buckets match the inserted rows.
+ */
+HWTEST_F(DataShareResultSetTest, ResultSet_GetRows_Test_001, TestSize.Level1)
+{
+    LOG_INFO("ResultSet_GetRows_Test_001::Start");
+    auto helper = g_datashareResultSetHelper;
+    Uri uri(SLIENT_ACCESS_URI);
+
+    const int rowCount = 3;
+    for (int i = 0; i < rowCount; i++) {
+        DataShare::DataShareValuesBucket inputBucket;
+        inputBucket.Put(TBL_STU_NAME, "row" + std::to_string(i));
+        inputBucket.Put(TBL_STU_AGE, static_cast<int64_t>(i));
+        auto [errCode, retVal] = helper->InsertEx(uri, inputBucket);
+        EXPECT_EQ(errCode, 0);
+        EXPECT_GT(retVal, 0);
+    }
+
+    DataShare::DataSharePredicates predicates;
+    predicates.BeginWrap();
+    predicates.EqualTo(TBL_STU_NAME, "row0")->Or()->EqualTo(TBL_STU_NAME, "row1")->Or()->EqualTo(TBL_STU_NAME, "row2");
+    predicates.EndWrap();
+    vector<string> columns;
+    auto resultSet = helper->Query(uri, predicates, columns);
+    ASSERT_NE(resultSet, nullptr);
+    EXPECT_EQ(resultSet->GoToFirstRow(), E_OK);
+
+    std::vector<DataShare::DataShareValuesBucket> buckets;
+    EXPECT_EQ(resultSet->GetRows(rowCount, -1, buckets), E_OK);
+    EXPECT_EQ(static_cast<int>(buckets.size()), rowCount);
+    for (int i = 0; i < rowCount; i++) {
+        bool valid = false;
+        auto nameObj = buckets[i].Get(TBL_STU_NAME, valid);
+        auto nameVal = std::get_if<std::string>(&nameObj.value);
+        EXPECT_TRUE(valid && nameVal != nullptr);
+        if (nameVal != nullptr) {
+            EXPECT_EQ(*nameVal, "row" + std::to_string(i));
+        }
+    }
+
+    auto [errCode2, retVal2] = helper->DeleteEx(uri, predicates);
+    EXPECT_EQ(errCode2, 0);
+    EXPECT_GT(retVal2, 0);
+    LOG_INFO("ResultSet_GetRows_Test_001::End");
+}
+
+/**
+ * @tc.name: ResultSet_GetRows_Test_002
+ * @tc.desc: Test DataShareResultSet::GetRows with maxCount <= 0.
+ * @tc.type: FUNC
+ * @tc.require: NA
+ * @tc.precon: g_datashareResultSetHelper is initialized and SLIENT_ACCESS_URI maps to an existing table.
+ * @tc.step: Insert one row, query, GoToFirstRow, call GetRows(0) and GetRows(-1).
+ * @tc.expect: GetRows returns E_RESULTSET_INVALID and the result vector is empty.
+ */
+HWTEST_F(DataShareResultSetTest, ResultSet_GetRows_Test_002, TestSize.Level1)
+{
+    LOG_INFO("ResultSet_GetRows_Test_002::Start");
+    auto helper = g_datashareResultSetHelper;
+    Uri uri(SLIENT_ACCESS_URI);
+
+    DataShare::DataShareValuesBucket inputBucket;
+    std::string name = "invalid_arg_row";
+    int64_t age = 99;
+    inputBucket.Put(TBL_STU_NAME, name);
+    inputBucket.Put(TBL_STU_AGE, age);
+    auto [errCode, retVal] = helper->InsertEx(uri, inputBucket);
+    EXPECT_EQ(errCode, 0);
+    EXPECT_GT(retVal, 0);
+
+    DataShare::DataSharePredicates predicates;
+    predicates.EqualTo(TBL_STU_NAME, "invalid_arg_row");
+    vector<string> columns;
+    auto resultSet = helper->Query(uri, predicates, columns);
+    ASSERT_NE(resultSet, nullptr);
+    EXPECT_EQ(resultSet->GoToFirstRow(), E_OK);
+
+    std::vector<DataShare::DataShareValuesBucket> buckets;
+    int ret = resultSet->GetRows(0, -1, buckets);
+    EXPECT_EQ(ret, E_RESULTSET_INVALID);
+    EXPECT_TRUE(buckets.empty());
+
+    ret = resultSet->GetRows(-1, -1, buckets);
+    EXPECT_EQ(ret, E_RESULTSET_INVALID);
+    EXPECT_TRUE(buckets.empty());
+
+    auto [errCode2, retVal2] = helper->DeleteEx(uri, predicates);
+    EXPECT_EQ(errCode2, 0);
+    EXPECT_GT(retVal2, 0);
+    LOG_INFO("ResultSet_GetRows_Test_002::End");
+}
+
+/**
+ * @tc.name: ResultSet_GetRows_Test_003
+ * @tc.desc: Test DataShareResultSet::GetRows with maxCount exceeding the remaining row count.
+ * @tc.type: FUNC
+ * @tc.require: NA
+ * @tc.precon: g_datashareResultSetHelper is initialized and SLIENT_ACCESS_URI maps to an existing table.
+ * @tc.step: Insert one row, query, GoToFirstRow, call GetRows(2) where 2 > remaining rows (1).
+ * @tc.expect: GetRows returns E_RESULTSET_OUT_OF_RANGE and the result vector is empty.
+ */
+HWTEST_F(DataShareResultSetTest, ResultSet_GetRows_Test_003, TestSize.Level1)
+{
+    LOG_INFO("ResultSet_GetRows_Test_003::Start");
+    auto helper = g_datashareResultSetHelper;
+    Uri uri(SLIENT_ACCESS_URI);
+
+    DataShare::DataShareValuesBucket inputBucket;
+    std::string name = "out_of_range_row";
+    int64_t age = 100;
+    inputBucket.Put(TBL_STU_NAME, name);
+    inputBucket.Put(TBL_STU_AGE, age);
+    auto [errCode, retVal] = helper->InsertEx(uri, inputBucket);
+    EXPECT_EQ(errCode, 0);
+    EXPECT_GT(retVal, 0);
+
+    DataShare::DataSharePredicates predicates;
+    predicates.EqualTo(TBL_STU_NAME, "out_of_range_row");
+    vector<string> columns;
+    auto resultSet = helper->Query(uri, predicates, columns);
+    ASSERT_NE(resultSet, nullptr);
+
+    int rowCount = 0;
+    EXPECT_EQ(resultSet->GetRowCount(rowCount), E_OK);
+    EXPECT_EQ(rowCount, 1);
+
+    EXPECT_EQ(resultSet->GoToFirstRow(), E_OK);
+
+    std::vector<DataShare::DataShareValuesBucket> buckets;
+    int ret = resultSet->GetRows(2, -1, buckets);
+    EXPECT_EQ(ret, E_RESULTSET_OUT_OF_RANGE);
+    EXPECT_TRUE(buckets.empty());
+
+    auto [errCode2, retVal2] = helper->DeleteEx(uri, predicates);
+    EXPECT_EQ(errCode2, 0);
+    EXPECT_GT(retVal2, 0);
+    LOG_INFO("ResultSet_GetRows_Test_003::End");
+}
+
+/**
+ * @tc.name: ResultSet_GetRows_Test_004
+ * @tc.desc: Test DataShareResultSet::GetRows with maxCount smaller than the total row count.
+ * @tc.type: FUNC
+ * @tc.require: NA
+ * @tc.precon: g_datashareResultSetHelper is initialized and SLIENT_ACCESS_URI maps to an existing table.
+ * @tc.step: Insert 4 rows, query, GoToFirstRow, call GetRows(2) where 2 < 4, verify buckets count and values.
+ * @tc.expect: GetRows returns E_OK and the buckets match the first two inserted rows.
+ */
+HWTEST_F(DataShareResultSetTest, ResultSet_GetRows_Test_004, TestSize.Level1)
+{
+    LOG_INFO("ResultSet_GetRows_Test_004::Start");
+    auto helper = g_datashareResultSetHelper;
+    Uri uri(SLIENT_ACCESS_URI);
+
+    const int totalRows = 4;
+    for (int i = 0; i < totalRows; i++) {
+        DataShare::DataShareValuesBucket inputBucket;
+        inputBucket.Put(TBL_STU_NAME, "partial" + std::to_string(i));
+        inputBucket.Put(TBL_STU_AGE, static_cast<int64_t>(i));
+        auto [errCode, retVal] = helper->InsertEx(uri, inputBucket);
+        EXPECT_EQ(errCode, 0);
+        EXPECT_GT(retVal, 0);
+    }
+
+    DataShare::DataSharePredicates predicates;
+    predicates.BeginWrap();
+    predicates.EqualTo(TBL_STU_NAME, "partial0")->Or()->EqualTo(TBL_STU_NAME, "partial1")
+        ->Or()->EqualTo(TBL_STU_NAME, "partial2")->Or()->EqualTo(TBL_STU_NAME, "partial3");
+    predicates.EndWrap();
+    vector<string> columns;
+    auto resultSet = helper->Query(uri, predicates, columns);
+    ASSERT_NE(resultSet, nullptr);
+    EXPECT_EQ(resultSet->GoToFirstRow(), E_OK);
+
+    std::vector<DataShare::DataShareValuesBucket> buckets;
+    EXPECT_EQ(resultSet->GetRows(2, -1, buckets), E_OK);
+    EXPECT_EQ(static_cast<int>(buckets.size()), 2);
+    for (int i = 0; i < 2; i++) {
+        bool valid = false;
+        auto nameObj = buckets[i].Get(TBL_STU_NAME, valid);
+        auto nameVal = std::get_if<std::string>(&nameObj.value);
+        EXPECT_TRUE(valid && nameVal != nullptr);
+        if (nameVal != nullptr) {
+            EXPECT_EQ(*nameVal, "partial" + std::to_string(i));
+        }
+    }
+
+    auto [errCode2, retVal2] = helper->DeleteEx(uri, predicates);
+    EXPECT_EQ(errCode2, 0);
+    EXPECT_GT(retVal2, 0);
+    LOG_INFO("ResultSet_GetRows_Test_004::End");
+}
+
 } // namespace DataShare
 } // namespace OHOS

@@ -25,6 +25,7 @@
 #include "datashare_block_writer_impl.h"
 #include "datashare_errno.h"
 #include "datashare_log.h"
+#include "datashare_values_bucket.h"
 #include "ishared_result_set.h"
 #include "parcel.h"
 #include "shared_block.h"
@@ -510,6 +511,175 @@ bool DataShareResultSet::Marshal(const std::shared_ptr<DataShareResultSet> resul
 std::shared_ptr<DataShareResultSet> DataShareResultSet::Unmarshal(MessageParcel &parcel)
 {
     return DataShare::ISharedResultSet::ReadFromParcel(parcel);
+}
+
+int DataShareResultSet::FillColumnString(
+    const std::string &columnName, int columnIndex, DataShareValuesBucket &valuesBucket)
+{
+    std::string val;
+    int errCode = GetString(columnIndex, val);
+    if (errCode != E_OK) {
+        return errCode;
+    }
+    valuesBucket.Put(columnName, DataShareValueObject(val));
+    return E_OK;
+}
+
+int DataShareResultSet::FillColumnInteger(
+    const std::string &columnName, int columnIndex, DataShareValuesBucket &valuesBucket)
+{
+    int64_t val = 0;
+    int errCode = GetLong(columnIndex, val);
+    if (errCode != E_OK) {
+        return errCode;
+    }
+    valuesBucket.Put(columnName, DataShareValueObject(val));
+    return E_OK;
+}
+
+int DataShareResultSet::FillColumnFloat(
+    const std::string &columnName, int columnIndex, DataShareValuesBucket &valuesBucket)
+{
+    double val = 0.0;
+    int errCode = GetDouble(columnIndex, val);
+    if (errCode != E_OK) {
+        return errCode;
+    }
+    valuesBucket.Put(columnName, DataShareValueObject(val));
+    return E_OK;
+}
+
+int DataShareResultSet::FillColumnBlob(
+    const std::string &columnName, int columnIndex, DataShareValuesBucket &valuesBucket)
+{
+    std::vector<uint8_t> val;
+    int errCode = GetBlob(columnIndex, val);
+    if (errCode != E_OK) {
+        return errCode;
+    }
+    valuesBucket.Put(columnName, DataShareValueObject(val));
+    return E_OK;
+}
+
+int DataShareResultSet::GetRowSingleColumn(
+    const std::string &columnName, int columnIndex, DataShareValuesBucket &valuesBucket)
+{
+    DataType dataType = DataType::TYPE_NULL;
+    int errCode = GetDataType(columnIndex, dataType);
+    if (errCode != E_OK) {
+        LOG_ERROR("GetRow: GetDataType failed at column %{public}s", columnName.c_str());
+        return errCode;
+    }
+    switch (dataType) {
+        case DataType::TYPE_STRING:
+            return FillColumnString(columnName, columnIndex, valuesBucket);
+        case DataType::TYPE_INTEGER:
+            return FillColumnInteger(columnName, columnIndex, valuesBucket);
+        case DataType::TYPE_FLOAT:
+            return FillColumnFloat(columnName, columnIndex, valuesBucket);
+        case DataType::TYPE_BLOB:
+            return FillColumnBlob(columnName, columnIndex, valuesBucket);
+        case DataType::TYPE_NULL:
+        default:
+            valuesBucket.Put(columnName, DataShareValueObject());
+            return E_OK;
+    }
+}
+
+int DataShareResultSet::GetRow(DataShareValuesBucket &valuesBucket)
+{
+    if (rowPos_ < 0) {
+        LOG_ERROR("GetRow: invalid rowPos %{public}d", rowPos_.load());
+        return E_ERROR;
+    }
+    auto block = GetBlock();
+    if (block == nullptr) {
+        LOG_ERROR("GetRow: sharedBlock is null.");
+        return E_INVALID_STATEMENT;
+    }
+    std::vector<std::string> columnNames;
+    int errCode = GetAllColumnNames(columnNames);
+    if (errCode != E_OK) {
+        LOG_ERROR("GetRow: GetAllColumnNames failed with %{public}d", errCode);
+        return E_INVALID_STATEMENT;
+    }
+    for (size_t i = 0; i < columnNames.size(); i++) {
+        errCode = GetRowSingleColumn(columnNames[i], static_cast<int>(i), valuesBucket);
+        if (errCode != E_OK) {
+            return errCode;
+        }
+    }
+    return E_OK;
+}
+
+int DataShareResultSet::PrepareGetRows(int32_t maxCount, int32_t position, int32_t &rowCount)
+{
+    if (maxCount <= 0) {
+        LOG_ERROR("GetRows: invalid maxCount %{public}d", maxCount);
+        return E_RESULTSET_INVALID;
+    }
+    if (GetRowCount(rowCount) != E_OK) {
+        LOG_ERROR("GetRows: GetRowCount failed");
+        return E_ERROR;
+    }
+    if (position >= 0) {
+        int errCode = GoToRow(position);
+        if (errCode != E_OK) {
+            LOG_ERROR("GetRows: GoToRow failed with errCode %{public}d, position %{public}d", errCode, position);
+            return E_RESULTSET_OUT_OF_RANGE;
+        }
+    } else if (rowPos_ < 0) {
+        int errCode = GoToFirstRow();
+        if (errCode != E_OK) {
+            LOG_ERROR("GetRows: GoToFirstRow failed with errCode %{public}d", errCode);
+            return E_RESULTSET_OUT_OF_RANGE;
+        }
+    }
+    if (maxCount > rowCount - rowPos_) {
+        LOG_ERROR("GetRows: rowPos %{public}d + maxCount %{public}d exceeds rowCount %{public}d",
+            rowPos_.load(), maxCount, rowCount);
+        return E_RESULTSET_OUT_OF_RANGE;
+    }
+    return E_OK;
+}
+
+int DataShareResultSet::GetRows(int32_t maxCount, int32_t position, std::vector<DataShareValuesBucket> &resultBuckets)
+{
+    resultBuckets.clear();
+    int32_t rowCount = 0;
+    int errCode = PrepareGetRows(maxCount, position, rowCount);
+    if (errCode != E_OK) {
+        return errCode;
+    }
+    int32_t startPos = rowPos_;
+    for (int32_t i = 0; i < maxCount; i++) {
+        DataShareValuesBucket row;
+        errCode = GetRow(row);
+        if (errCode != E_OK) {
+            LOG_ERROR("GetRows: GetRow failed at rowPos %{public}d with errCode %{public}d", rowPos_.load(), errCode);
+            resultBuckets.clear();
+            return errCode;
+        }
+        resultBuckets.push_back(row);
+        if (i + 1 < maxCount) {
+            errCode = GoToNextRow();
+            if (errCode != E_OK) {
+                LOG_ERROR("GetRows: GoToNextRow failed at rowPos %{public}d with errCode %{public}d",
+                    rowPos_.load(), errCode);
+                resultBuckets.clear();
+                return errCode;
+            }
+        }
+    }
+    // Move the cursor to the row following the last fetched row.
+    if (startPos + maxCount == rowCount) {
+        rowPos_ = rowCount;
+    } else if (GoToNextRow() != E_OK) {
+        LOG_ERROR("GetRows: failed to move cursor after rowPos %{public}d", rowPos_.load());
+        resultBuckets.clear();
+        return E_ERROR;
+    }
+    return E_OK;
 }
 } // namespace DataShare
 } // namespace OHOS

@@ -13,7 +13,10 @@
  * limitations under the License.
  */
 
- export enum DataType {
+import { ValuesBucket } from '@ohos.data.ValuesBucket';
+import hilog from '@ohos.hilog';
+
+export enum DataType {
   TYPE_NULL = 0,
   TYPE_LONG = 1,
   TYPE_DOUBLE = 2,
@@ -40,6 +43,13 @@ export default interface DataShareResultSet {
   getColumnIndex(columnName: string): int;
   getColumnName(columnIndex: int): string;
   getDataType(columnIndex: int): DataType;
+  getRow(): ValuesBucket;
+  getRows(maxCount: int, position?: int): Promise<Array<ValuesBucket>>;
+}
+
+export namespace ResultSet {
+  export native function native_getRows(obj: DataShareResultSet, maxCount: int,
+    position: int, hasPosition: boolean): Array<ValuesBucket>;
 }
 
 class DataShareResultSetInner implements DataShareResultSet {
@@ -122,4 +132,20 @@ class DataShareResultSetInner implements DataShareResultSet {
   native getColumnName(columnIndex: int): string;
 
   native getDataType(columnIndex: int): DataType;
+
+  native getRow(): ValuesBucket;
+
+  getRows(maxCount: int, position?: int): Promise<Array<ValuesBucket>> {
+    return new Promise<Array<ValuesBucket>>((resolve, reject) => {
+      let hasPosition = position !== undefined
+      let p = taskpool.execute(ResultSet.native_getRows, this, maxCount, position ?? -1, hasPosition)
+      p.then((e: Any) => {
+        let r = e as Array<ValuesBucket>
+        resolve(r)
+      }).catch((e: Error): void => {
+        hilog.error(0xD001651, 'DataShareResultSet', "getRows failed: %{public}s", e.message)
+        reject(e)
+      })
+    })
+  }
 }

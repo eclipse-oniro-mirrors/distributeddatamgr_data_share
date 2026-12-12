@@ -11,13 +11,20 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::collections::HashMap;
+
 use ani_rs::{
     objects::{AniObject, AniRef},
     AniEnv, typed_array::Uint8Array,
     business_error::BusinessError,
 };
 
-use crate::{get_native_ptr, wrapper, datashare::DataShareResultSet, datashare_error};
+use crate::{
+    datashare::BucketValue,
+    datashare::DataShareResultSet,
+    datashare_error, get_native_ptr,
+    wrapper::{self, convert_to_business_error},
+};
 
 #[ani_rs::ani(path = "@ohos.data.DataShareResultSet.DataType")]
 #[derive(Debug)]
@@ -47,6 +54,20 @@ pub fn get_column_names(this: DataShareResultSet) -> Result<Vec<String>, Busines
     let result_set_ptr = this.native_ptr;
     let res = wrapper::ffi::GetColumnNames(result_set_ptr);
     Ok(res)
+}
+
+#[ani_rs::native]
+pub fn get_row<'local>(
+    this: DataShareResultSet
+) -> Result<HashMap<String, BucketValue>, BusinessError> {
+    let result_set_ptr = this.native_ptr;
+    let mut bucket = crate::wrapper::ValuesBucketHashWrap::new();
+    let ret = wrapper::ffi::GetRow(result_set_ptr, &mut bucket);
+    if ret != 0 {
+        datashare_error!("GetRow failed: {:?}", ret);
+        return Err(convert_to_business_error(ret));
+    }
+    Ok(bucket.into_inner())
 }
 
 #[ani_rs::native]
@@ -197,4 +218,22 @@ pub fn get_data_type<'local>(
     let dt = wrapper::ffi::GetDataType(result_set_ptr, column_index);
     let res = AniDataType::from_i32(dt);
     Ok(res)
+}
+
+#[ani_rs::native]
+pub fn native_get_rows<'local>(
+    env: &AniEnv<'local>,
+    obj: AniObject<'local>,
+    max_count: i32,
+    position: i32,
+    has_position: bool
+) -> Result<Vec<HashMap<String, BucketValue>>, BusinessError> {
+    let result_set_ptr = get_native_ptr(env, &obj);
+    let mut buckets = crate::wrapper::ValuesBucketArrayWrap::new();
+    let ret = wrapper::ffi::GetRows(result_set_ptr, max_count, position, has_position, &mut buckets);
+    if ret != 0 {
+        datashare_error!("GetRows failed: {:?}", ret);
+        return Err(convert_to_business_error(ret));
+    }
+    Ok(buckets.into_inner())
 }

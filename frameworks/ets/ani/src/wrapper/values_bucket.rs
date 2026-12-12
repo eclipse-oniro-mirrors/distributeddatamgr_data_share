@@ -112,6 +112,10 @@ impl ValuesBucketHashWrap {
     pub fn as_ref(&self) -> &HashMap<String, BucketValue> {
         &self.value_bucket
     }
+
+    pub fn into_inner(self) -> HashMap<String, BucketValue> {
+        self.value_bucket
+    }
 }
 
 pub fn rust_create_values_bucket() -> Box<ValuesBucketHashWrap> {
@@ -192,6 +196,10 @@ impl ValuesBucketArrayWrap {
     pub fn as_ref(&self) -> &Vec<HashMap<String, BucketValue>> {
         &self.value_buckets
     }
+
+    pub fn into_inner(self) -> Vec<HashMap<String, BucketValue>> {
+        self.value_buckets
+    }
 }
 
 pub fn rust_create_values_bucket_array() -> Box<ValuesBucketArrayWrap> {
@@ -269,4 +277,18 @@ pub fn values_bucket_array_push_kv_uint8array(
 pub fn values_bucket_array_push_kv_null(value_buckets: &mut ValuesBucketArrayWrap, key: String, new_hashmap: bool) {
     let value = BucketValue::Null(());
     values_bucket_array_push_kv(value_buckets, key, value, new_hashmap);
+}
+
+pub fn values_bucket_array_add_single_bucket(
+    value_buckets: &mut ValuesBucketArrayWrap,
+    value_bucket: *const ValuesBucketHashWrap,
+) {
+    if value_bucket.is_null() {
+        return;
+    }
+    unsafe {
+        value_buckets
+            .value_buckets
+            .push((*value_bucket).value_bucket.clone());
+    }
 }
