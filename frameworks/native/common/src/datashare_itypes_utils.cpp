@@ -33,6 +33,10 @@ using namespace OHOS::DataShare;
 static const size_t MAX_IPC_SIZE = 128 * 1024 * 1024;
 // Maximum count of ProxyDatas
 static const size_t PROXY_DATA_MAX_COUNT = 64;
+static const size_t MIN_BUCKET_ENTRY_SIZE = sizeof(size_t) + sizeof(uint8_t);
+static const size_t MAX_BUCKET_ENTRY_COUNT = MAX_IPC_SIZE / MIN_BUCKET_ENTRY_SIZE;
+static const size_t MIN_STATEMENT_SIZE = 64;
+static const size_t MAX_STATEMENT_COUNT = MAX_IPC_SIZE / MIN_STATEMENT_SIZE;
 
 template<>
 bool Marshalling(const Predicates &predicates, MessageParcel &parcel)
@@ -828,6 +832,10 @@ bool UnmarshalBasicTypeVecToBuffer(std::istringstream &iss, std::vector<T> &valu
             LOG_ERROR("valSize of BasicType is too large.");
             return false;
         }
+        if (static_cast<size_t>(iss.rdbuf()->in_avail()) < valSize * sizeof(T)) {
+            LOG_ERROR("vec size %{public}zu exceeds remaining bytes in buffer.", valSize)
+            return false;
+        }
         values.resize(valSize);
         iss.read(reinterpret_cast<char *>(values.data()), valSize * sizeof(T));
     }
@@ -1164,55 +1172,76 @@ bool MarshalValuesBucketToBuffer(std::ostringstream &oss, const DataShareValuesB
     return oss.good();
 }
 
-bool UnmarshalValuesBucketToBuffer(std::istringstream &iss,
-    DataShareValuesBucket &bucket)
+static bool UnmarshalValueObjectFromBuffer(std::istringstream &iss, uint8_t typeId, DataShareValueObject::Type &value)
+{
+    switch (typeId) {
+        case static_cast<uint8_t>(DataShareValueObjectType::TYPE_NULL): {
+            continue;
+        }
+        case static_cast<uint8_t>(DataShareValueObjectType::TYPE_INT): {
+            int64_t val;
+            UnmarshalBasicTypeToBuffer(iss, val);
+            value = val;
+            break;
+        }
+        case static_cast<uint8_t>(DataShareValueObjectType::TYPE_DOUBLE): {
+            double val;
+            UnmarshalBasicTypeToBuffer(iss, val);
+            value = val;
+            break;
+        }
+        case static_cast<uint8_t>(DataShareValueObjectType::TYPE_STRING): {
+            std::string val;
+            UnmarshalStringToBuffer(iss, val);
+            value = val;
+            break;
+        }
+        case static_cast<uint8_t>(DataShareValueObjectType::TYPE_BOOL): {
+            bool val;
+            UnmarshalBasicTypeToBuffer(iss, val);
+            value = val;
+            break;
+        }
+        case static_cast<uint8_t>(DataShareValueObjectType::TYPE_BLOB): {
+            std::vector<uint8_t> val;
+            UnmarshalBasicTypeVecToBuffer(iss, val);
+            value = val;
+            break;
+        }
+        default:
+            LOG_ERROR("UnmarshalValuesMapToBuffer: unknown typeId");
+            return false;
+    }
+}
+
+bool UnmarshalValuesBucketToBuffer(std::istringstream &iss, DataShareValuesBucket &bucket)
 {
     size_t mapSize;
     if (!UnmarshalBasicTypeToBuffer(iss, mapSize)) {
         LOG_ERROR("Unmarshal valuesMap size failed");
         return false;
     }
+    if (mapSize > MAX_BUCKET_ENTRY_COUNT) {
+        LOG_ERROR("valuesMap size over limit: %{public}zu", mapSize);
+        return false;
+    }
     for (size_t j = 0; j < mapSize; j++) {
         std::string key;
-        UnmarshalStringToBuffer(iss, key);
+        if (!UnmarshalStringToBuffer(iss, key)) {
+            LOG_ERROR("Unmarshal key failed");
+            return false;
+        }
         uint8_t typeId;
-        UnmarshalBasicTypeToBuffer(iss, typeId);
+        if (!UnmarshalBasicTypeToBuffer(iss, typeId)) {
+            LOG_ERROR("Unmarshal typeId failed");
+            return false;
+        }
+        if (typeId == static_cast<uint8_t>(DataShareValueObjectType::TYPE_NULL)) {
+            continue;
+        }
         DataShareValueObject::Type value;
-        switch (typeId) {
-            case static_cast<uint8_t>(DataShareValueObjectType::TYPE_NULL): { continue; }
-            case static_cast<uint8_t>(DataShareValueObjectType::TYPE_INT): {
-                int64_t val;
-                UnmarshalBasicTypeToBuffer(iss, val);
-                value = val;
-                break;
-            }
-            case static_cast<uint8_t>(DataShareValueObjectType::TYPE_DOUBLE): {
-                double val;
-                UnmarshalBasicTypeToBuffer(iss, val);
-                value = val;
-                break;
-            }
-            case static_cast<uint8_t>(DataShareValueObjectType::TYPE_STRING): {
-                std::string val;
-                UnmarshalStringToBuffer(iss, val);
-                value = val;
-                break;
-            }
-            case static_cast<uint8_t>(DataShareValueObjectType::TYPE_BOOL): {
-                bool val;
-                UnmarshalBasicTypeToBuffer(iss, val);
-                value = val;
-                break;
-            }
-            case static_cast<uint8_t>(DataShareValueObjectType::TYPE_BLOB): {
-                std::vector<uint8_t> val;
-                UnmarshalBasicTypeVecToBuffer(iss, val);
-                value = val;
-                break;
-            }
-            default:
-                LOG_ERROR("UnmarshalValuesMapToBuffer: unknown typeId");
-                return false;
+        if (!UnmarshalValueObjectFromBuffer(iss, typeId, value)) {
+            return false;
         }
         bucket.valuesMap.insert(std::make_pair(key, value));
     }
@@ -1376,7 +1405,13 @@ bool UnmarshalOperationStatementVecToBuffer(std::istringstream &iss,
         LOG_ERROR("Unmarshal vec size failed.");
         return false;
     }
-    
+    if (size > MAX_STATEMENT_COUNT) {
+        LOG_ERROR("OperationStatement count over limit: %{public}zu", size);
+        return false;
+    }
+    size_t invalidOperationCount = 0;
+    int32_t firstInvalidOperation = 0;
+    size_t firstInvalidIndex = 0;
     for (size_t i = 0; i < size; i++) {
         OperationStatement statement;
         if (!UnmarshalBasicTypeToBuffer(iss, statement.operationType)) {
@@ -1385,7 +1420,11 @@ bool UnmarshalOperationStatementVecToBuffer(std::istringstream &iss,
         }
         if (!statement.IsOperationTypeValid()) {
             // existing marshalling use static cast on enum, only log when operationType exceeds defined types
-            LOG_ERROR("operationType Invalid:%{public}d, index:%{public}zu", statement.operationType, i);
+            if (invalidOperationCount == 0) {
+                firstInvalidOperation = static_cast<int32_t>(statement.operationType);
+                firstInvalidIndex = i;
+            }
+            ++invalidOperationCount;
         }
         if (!UnmarshalStringToBuffer(iss, statement.uri)) {
             LOG_ERROR("Unmarshal uri failed.");
@@ -1961,6 +2000,10 @@ bool UnmarshalDataProxyChangeInfoVecToBuffer(std::istringstream &iss, std::vecto
     size_t size;
     if (!UnmarshalBasicTypeToBuffer(iss, size)) {
         LOG_ERROR("Unmarshal vec size failed.");
+        return false;
+    }
+    if (size > PROXY_DATA_MAX_COUNT) {
+        LOG_ERROR("changeInfo vec size over limit: %{public}zu", size);
         return false;
     }
     for (size_t i = 0; i < size; i++) {
