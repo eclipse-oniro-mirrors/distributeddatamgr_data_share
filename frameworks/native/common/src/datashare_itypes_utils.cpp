@@ -33,9 +33,13 @@ using namespace OHOS::DataShare;
 static const size_t MAX_IPC_SIZE = 128 * 1024 * 1024;
 // Maximum count of ProxyDatas
 static const size_t PROXY_DATA_MAX_COUNT = 64;
+// Minimum bytes of one ValuesBucket entry: a key length (size_t) plus a type id (uint8_t)
 static const size_t MIN_BUCKET_ENTRY_SIZE = sizeof(size_t) + sizeof(uint8_t);
+// Maximum ValuesBucket entry count, bounded by MAX_IPC_SIZE to avoid oversized allocation
 static const size_t MAX_BUCKET_ENTRY_COUNT = MAX_IPC_SIZE / MIN_BUCKET_ENTRY_SIZE;
+// Conservative minimum bytes of one OperationStatement, used to bound the statement count
 static const size_t MIN_STATEMENT_SIZE = 64;
+// Maximum OperationStatement count, bounded by MAX_IPC_SIZE to avoid oversized allocation
 static const size_t MAX_STATEMENT_COUNT = MAX_IPC_SIZE / MIN_STATEMENT_SIZE;
 
 template<>
@@ -833,7 +837,7 @@ bool UnmarshalBasicTypeVecToBuffer(std::istringstream &iss, std::vector<T> &valu
             return false;
         }
         if (static_cast<size_t>(iss.rdbuf()->in_avail()) < valSize * sizeof(T)) {
-            LOG_ERROR("vec size %{public}zu exceeds remaining bytes in buffer.", valSize)
+            LOG_ERROR("vec size %{public}zu exceeds remaining bytes in buffer.", valSize);
             return false;
         }
         values.resize(valSize);
@@ -853,6 +857,10 @@ bool UnmarshalStringToBuffer(std::istringstream &iss, std::string &value)
     if (len > 0) {
         if (len > MAX_IPC_SIZE) {
             LOG_ERROR("length of string is too large.");
+            return false;
+        }
+        if (static_cast<size_t>(iss.rdbuf()->in_avail()) < len) {
+            LOG_ERROR("string length %{public}zu exceeds remaining bytes in buffer.", len);
             return false;
         }
         value.resize(len, '\0');
@@ -1175,38 +1183,45 @@ bool MarshalValuesBucketToBuffer(std::ostringstream &oss, const DataShareValuesB
 static bool UnmarshalValueObjectFromBuffer(std::istringstream &iss, uint8_t typeId, DataShareValueObject::Type &value)
 {
     switch (typeId) {
-        case static_cast<uint8_t>(DataShareValueObjectType::TYPE_NULL): {
-            continue;
-        }
         case static_cast<uint8_t>(DataShareValueObjectType::TYPE_INT): {
             int64_t val;
-            UnmarshalBasicTypeToBuffer(iss, val);
+            if (!UnmarshalBasicTypeToBuffer(iss, val)) {
+                return false;
+            }
             value = val;
-            break;
+            return true;
         }
         case static_cast<uint8_t>(DataShareValueObjectType::TYPE_DOUBLE): {
             double val;
-            UnmarshalBasicTypeToBuffer(iss, val);
+            if (!UnmarshalBasicTypeToBuffer(iss, val)) {
+                return false;
+            }
             value = val;
-            break;
+            return true;
         }
         case static_cast<uint8_t>(DataShareValueObjectType::TYPE_STRING): {
             std::string val;
-            UnmarshalStringToBuffer(iss, val);
+            if (!UnmarshalStringToBuffer(iss, val)) {
+                return false;
+            }
             value = val;
-            break;
+            return true;
         }
         case static_cast<uint8_t>(DataShareValueObjectType::TYPE_BOOL): {
             bool val;
-            UnmarshalBasicTypeToBuffer(iss, val);
+            if (!UnmarshalBasicTypeToBuffer(iss, val)) {
+                return false;
+            }
             value = val;
-            break;
+            return true;
         }
         case static_cast<uint8_t>(DataShareValueObjectType::TYPE_BLOB): {
             std::vector<uint8_t> val;
-            UnmarshalBasicTypeVecToBuffer(iss, val);
+            if (!UnmarshalBasicTypeVecToBuffer(iss, val)) {
+                return false;
+            }
             value = val;
-            break;
+            return true;
         }
         default:
             LOG_ERROR("UnmarshalValuesMapToBuffer: unknown typeId");
@@ -1443,6 +1458,11 @@ bool UnmarshalOperationStatementVecToBuffer(std::istringstream &iss,
             return false;
         }
         operationStatements.push_back(std::move(statement));
+    }
+    if (invalidOperationCount > 0) {
+        // aggregate invalid operationType logs to avoid log flooding from a single request
+        LOG_ERROR("operationType Invalid count:%{public}zu, first:%{public}d, firstIndex:%{public}zu",
+            invalidOperationCount, firstInvalidOperation, firstInvalidIndex);
     }
     return iss.good();
 }

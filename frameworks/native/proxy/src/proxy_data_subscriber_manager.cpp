@@ -174,7 +174,7 @@ void ProxyDataSubscriberManager::Emit(std::vector<DataProxyChangeInfo> &changeIn
             DataProxyValue validValue = GetValidDataProxyValue(data.value_, node.config_);
             DataProxyChangeInfo info = data;
             info.value_ = validValue;
-            // apply the same maxValueLength truncation to multivalues entries
+            // apply the same maxValueLength truncation to multiValues entries
             for (auto &multiValue : info.multiValues_) {
                 multiValue = GetValidDataProxyValue(multiValue, node.config_);
             }
