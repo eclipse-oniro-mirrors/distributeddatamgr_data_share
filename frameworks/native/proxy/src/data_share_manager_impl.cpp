@@ -227,6 +227,7 @@ void DataShareManagerImpl::SetDeathCallback(std::function<void(std::shared_ptr<D
 
 void DataShareManagerImpl::SetBundleName(const std::string &bundleName)
 {
+    std::lock_guard<std::mutex> lock(mutex_);
     bundleName_ = bundleName;
 }
 

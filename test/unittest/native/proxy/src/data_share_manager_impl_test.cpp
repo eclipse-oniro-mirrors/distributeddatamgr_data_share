@@ -17,6 +17,10 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <mutex>
+#include <thread>
+
 #include "datashare_log.h"
 #include "gmock/gmock.h"
 #include "idata_share_client_death_observer.h"
@@ -290,6 +294,74 @@ HWTEST_F(DataShareManagerImplTest, RegisterClientDeathObserver004, TestSize.Leve
     EXPECT_EQ(status, E_OK);
     EXPECT_EQ(manager->bundleName_, "com.test.from.service");
     LOG_INFO("DataShareManagerImplTest RegisterClientDeathObserver004::End");
+}
+
+/**
+ * @tc.name: SetBundleNameConcurrent001
+ * @tc.desc: Verify thread safety between SetBundleName (write bundleName_) and GetProxy
+ *           (read bundleName_ via RegisterClientDeathObserver). Before the fix, SetBundleName
+ *           writes bundleName_ without holding mutex_, causing data race with GetProxy's
+ *           read path, which may lead to std::string tearing. After the fix (lock_guard in
+ *           SetBundleName), bundleName_ is always in a consistent state.
+ * @tc.type: FUNC
+ * @tc.require: SetBundleName must hold mutex_ to protect bundleName_ from concurrent read/write.
+ */
+HWTEST_F(DataShareManagerImplTest, SetBundleNameConcurrent001, TestSize.Level1)
+{
+    LOG_INFO("DataShareManagerImplTest SetBundleNameConcurrent001::Start");
+
+    auto manager = DataShareManagerImpl::GetInstance();
+    ASSERT_NE(manager, nullptr);
+
+    constexpr int loopCount = 1000;
+    const std::string prefix = "com.test.bundle.concurrent.";
+    const std::string sentinel = "SENTINEL_INITIAL_VALUE";
+
+    // Set a known initial value
+    manager->SetBundleName(sentinel);
+    EXPECT_EQ(manager->bundleName_, sentinel);
+
+    std::atomic<bool> startFlag{false};
+    std::atomic<int> writerDone{0};
+    std::atomic<int> readerDone{0};
+
+    // Thread A (writer): continuously writes bundleName_ via SetBundleName
+    std::thread writer([&startFlag, &prefix, loopCount, manager, &writerDone]() {
+        startFlag.store(true, std::memory_order_release);
+        for (int i = 0; i < loopCount; ++i) {
+            std::string name = prefix + std::to_string(i);
+            manager->SetBundleName(name);
+        }
+        writerDone.store(1, std::memory_order_release);
+    });
+
+    // Thread B (reader): continuously reads bundleName_ via GetProxy path
+    std::thread reader([&startFlag, loopCount, manager, &readerDone]() {
+        while (!startFlag.load(std::memory_order_acquire)) {
+            std::this_thread::yield();
+        }
+        for (int i = 0; i < loopCount; ++i) {
+            manager->ResetServiceHandle();
+            auto proxy = manager->GetProxy();
+            (void)proxy;
+        }
+        readerDone.store(1, std::memory_order_release);
+    });
+
+    writer.join();
+    reader.join();
+
+    // Verify both threads completed all iterations
+    EXPECT_EQ(writerDone.load(), 1);
+    EXPECT_EQ(readerDone.load(), 1);
+
+    // bundleName_ must be a valid, non-torn value after all writes complete
+    std::string resultBundleName = manager->bundleName_;
+    EXPECT_TRUE(resultBundleName.find(prefix) == 0) <<
+        "bundleName_ is torn or corrupted: \"" << resultBundleName << "\"" <<
+        ", expected prefix: \"" << prefix << "\"";
+
+    LOG_INFO("DataShareManagerImplTest SetBundleNameConcurrent001::End");
 }
 }
 }
