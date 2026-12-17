@@ -1955,5 +1955,344 @@ HWTEST_F(DatashareItypesUtilsTest, GetData_Ashmem_002, TestSize.Level0)
     EXPECT_EQ(std::get<std::vector<uint8_t>>(value), data);
     LOG_INFO("GetData_Ashmem_002 ends");
 }
+
+// ---------------------------------------------------------------------------
+// Branch-coverage helpers for the IPC unmarshalling bounds-validation paths.
+// The internal Unmarshal*ToBuffer(istringstream&) helpers are not exposed in
+// any header, so they are driven through the public Unmarshal*Vec(MessageParcel&)
+// entry points. Each entry point reads an int32 length then length raw bytes and
+// builds an std::istringstream from them; the helpers below craft that raw byte
+// layout (native sizeof(size_t)/endianness matches the production iss.read path).
+// ---------------------------------------------------------------------------
+namespace {
+constexpr size_t TEST_MAX_IPC_SIZE = 128 * 1024 * 1024;
+constexpr size_t TEST_PROXY_DATA_MAX_COUNT = 64;
+
+// Write a payload into a MessageParcel using the Unmarshal*Vec bridge format.
+void WriteVecPayload(MessageParcel &parcel, const std::string &payload)
+{
+    parcel.WriteInt32(static_cast<int32_t>(payload.size()));
+    parcel.WriteRawData(payload.data(), payload.size());
+}
+
+// Append a size_t value the way UnmarshalBasicTypeToBuffer reads it.
+void AppendSizeT(std::string &payload, size_t value)
+{
+    payload.append(reinterpret_cast<const char *>(&value), sizeof(size_t));
+}
+
+// Append a single byte (used for the ValuesBucket entry typeId).
+void AppendU8(std::string &payload, uint8_t value)
+{
+    payload.push_back(static_cast<char>(value));
+}
+
+// Prefix for a single bucket: [bucketCount=1][mapSize]. Caller appends entries.
+std::string BuildSingleBucketPrefix(size_t mapSize)
+{
+    std::string payload;
+    AppendSizeT(payload, 1); // bucket count
+    AppendSizeT(payload, mapSize);
+    return payload;
+}
+
+// Append one ValuesBucket entry header: an empty key + the given typeId.
+void AppendBucketEntryHeader(std::string &payload, uint8_t typeId)
+{
+    AppendSizeT(payload, 0); // empty key string (length 0, no content)
+    AppendU8(payload, typeId);
+}
+} // namespace
+
+/**
+ * @tc.name: UnmarshalValuesBucketVec_MapSizeOverLimit_001
+ * @tc.desc: Verify UnmarshalValuesBucketVec returns false when a bucket's mapSize exceeds
+ *           MAX_BUCKET_ENTRY_COUNT (MAX_IPC_SIZE / (sizeof(size_t)+sizeof(uint8_t))).
+ * @tc.type: FUNC
+ * @tc.require: issue1252
+ * @tc.step:
+ *    1. Build a raw payload: bucketCount=1, mapSize = MAX_BUCKET_ENTRY_COUNT + 1.
+ *    2. Write it into a MessageParcel via WriteInt32(length)+WriteRawData and call UnmarshalValuesBucketVec.
+ * @tc.expect: Returns false; the over-limit mapSize is rejected before any entry allocation.
+ */
+HWTEST_F(DatashareItypesUtilsTest, UnmarshalValuesBucketVec_MapSizeOverLimit_001, TestSize.Level0)
+{
+    LOG_INFO("UnmarshalValuesBucketVec_MapSizeOverLimit_001 starts");
+    const size_t maxBucketEntryCount = TEST_MAX_IPC_SIZE / (sizeof(size_t) + sizeof(uint8_t));
+    std::string payload = BuildSingleBucketPrefix(maxBucketEntryCount + 1);
+    MessageParcel parcel;
+    WriteVecPayload(parcel, payload);
+    std::vector<DataShareValuesBucket> buckets;
+    EXPECT_FALSE(ITypesUtil::UnmarshalValuesBucketVec(buckets, parcel));
+    LOG_INFO("UnmarshalValuesBucketVec_MapSizeOverLimit_001 ends");
+}
+
+/**
+ * @tc.name: UnmarshalValuesBucketVec_TruncatedKey_001
+ * @tc.desc: Verify UnmarshalValuesBucketVec returns false when a bucket entry's key string length
+ *           exceeds the remaining buffer bytes (covers UnmarshalStringToBuffer in_avail check and
+ *           the key return-value check in UnmarshalValuesBucketToBuffer).
+ * @tc.type: FUNC
+ * @tc.require: issue1252
+ * @tc.step:
+ *    1. Build payload: bucketCount=1, mapSize=1, key length=100 with no content bytes.
+ *    2. Call UnmarshalValuesBucketVec.
+ * @tc.expect: Returns false; the truncated key is detected before resize/read.
+ */
+HWTEST_F(DatashareItypesUtilsTest, UnmarshalValuesBucketVec_TruncatedKey_001, TestSize.Level0)
+{
+    LOG_INFO("UnmarshalValuesBucketVec_TruncatedKey_001 starts");
+    std::string payload = BuildSingleBucketPrefix(1);
+    AppendSizeT(payload, 100); // key length far exceeds the 0 remaining bytes
+    MessageParcel parcel;
+    WriteVecPayload(parcel, payload);
+    std::vector<DataShareValuesBucket> buckets;
+    EXPECT_FALSE(ITypesUtil::UnmarshalValuesBucketVec(buckets, parcel));
+    LOG_INFO("UnmarshalValuesBucketVec_TruncatedKey_001 ends");
+}
+
+/**
+ * @tc.name: UnmarshalValuesBucketVec_TruncatedTypeId_001
+ * @tc.desc: Verify UnmarshalValuesBucketVec returns false when the typeId byte cannot be read
+ *           (covers the typeId return-value check in UnmarshalValuesBucketToBuffer).
+ * @tc.type: FUNC
+ * @tc.require: issue1252
+ * @tc.step:
+ *    1. Build payload: bucketCount=1, mapSize=1, empty key, then no typeId byte.
+ *    2. Call UnmarshalValuesBucketVec.
+ * @tc.expect: Returns false; the missing typeId is detected.
+ */
+HWTEST_F(DatashareItypesUtilsTest, UnmarshalValuesBucketVec_TruncatedTypeId_001, TestSize.Level0)
+{
+    LOG_INFO("UnmarshalValuesBucketVec_TruncatedTypeId_001 starts");
+    std::string payload = BuildSingleBucketPrefix(1);
+    AppendSizeT(payload, 0); // empty key, no typeId byte follows
+    MessageParcel parcel;
+    WriteVecPayload(parcel, payload);
+    std::vector<DataShareValuesBucket> buckets;
+    EXPECT_FALSE(ITypesUtil::UnmarshalValuesBucketVec(buckets, parcel));
+    LOG_INFO("UnmarshalValuesBucketVec_TruncatedTypeId_001 ends");
+}
+
+/**
+ * @tc.name: UnmarshalValuesBucketVec_TypeNullEntry_001
+ * @tc.desc: Verify a ValuesBucket entry whose typeId is TYPE_NULL is skipped via the early continue
+ *           and the bucket unmarshals successfully with an empty valuesMap.
+ * @tc.type: FUNC
+ * @tc.require: issue1252
+ * @tc.step:
+ *    1. Build payload: bucketCount=1, mapSize=1, empty key, typeId=TYPE_NULL.
+ *    2. Call UnmarshalValuesBucketVec.
+ * @tc.expect: Returns true; one bucket with no value entries is produced.
+ */
+HWTEST_F(DatashareItypesUtilsTest, UnmarshalValuesBucketVec_TypeNullEntry_001, TestSize.Level0)
+{
+    LOG_INFO("UnmarshalValuesBucketVec_TypeNullEntry_001 starts");
+    std::string payload = BuildSingleBucketPrefix(1);
+    AppendBucketEntryHeader(payload, static_cast<uint8_t>(DataShareValueObjectType::TYPE_NULL));
+    MessageParcel parcel;
+    WriteVecPayload(parcel, payload);
+    std::vector<DataShareValuesBucket> buckets;
+    EXPECT_TRUE(ITypesUtil::UnmarshalValuesBucketVec(buckets, parcel));
+    EXPECT_EQ(buckets.size(), 1u);
+    LOG_INFO("UnmarshalValuesBucketVec_TypeNullEntry_001 ends");
+}
+
+/**
+ * @tc.name: UnmarshalValuesBucketVec_TruncatedValue_Int_001
+ * @tc.desc: Verify a TYPE_INT entry with no value bytes fails (covers the TYPE_INT return-value
+ *           check in UnmarshalValueObjectFromBuffer and the value-object check in the bucket loop).
+ * @tc.type: FUNC
+ * @tc.require: issue1252
+ */
+HWTEST_F(DatashareItypesUtilsTest, UnmarshalValuesBucketVec_TruncatedValue_Int_001, TestSize.Level0)
+{
+    LOG_INFO("UnmarshalValuesBucketVec_TruncatedValue_Int_001 starts");
+    std::string payload = BuildSingleBucketPrefix(1);
+    AppendBucketEntryHeader(payload, static_cast<uint8_t>(DataShareValueObjectType::TYPE_INT));
+    MessageParcel parcel;
+    WriteVecPayload(parcel, payload);
+    std::vector<DataShareValuesBucket> buckets;
+    EXPECT_FALSE(ITypesUtil::UnmarshalValuesBucketVec(buckets, parcel));
+    LOG_INFO("UnmarshalValuesBucketVec_TruncatedValue_Int_001 ends");
+}
+
+/**
+ * @tc.name: UnmarshalValuesBucketVec_TruncatedValue_Double_001
+ * @tc.desc: Verify a TYPE_DOUBLE entry with no value bytes fails (covers TYPE_DOUBLE return-value check).
+ * @tc.type: FUNC
+ * @tc.require: issue1252
+ */
+HWTEST_F(DatashareItypesUtilsTest, UnmarshalValuesBucketVec_TruncatedValue_Double_001, TestSize.Level0)
+{
+    LOG_INFO("UnmarshalValuesBucketVec_TruncatedValue_Double_001 starts");
+    std::string payload = BuildSingleBucketPrefix(1);
+    AppendBucketEntryHeader(payload, static_cast<uint8_t>(DataShareValueObjectType::TYPE_DOUBLE));
+    MessageParcel parcel;
+    WriteVecPayload(parcel, payload);
+    std::vector<DataShareValuesBucket> buckets;
+    EXPECT_FALSE(ITypesUtil::UnmarshalValuesBucketVec(buckets, parcel));
+    LOG_INFO("UnmarshalValuesBucketVec_TruncatedValue_Double_001 ends");
+}
+
+/**
+ * @tc.name: UnmarshalValuesBucketVec_TruncatedValue_String_001
+ * @tc.desc: Verify a TYPE_STRING entry whose string length exceeds remaining bytes fails
+ *           (covers TYPE_STRING return-value check and UnmarshalStringToBuffer in_avail check).
+ * @tc.type: FUNC
+ * @tc.require: issue1252
+ */
+HWTEST_F(DatashareItypesUtilsTest, UnmarshalValuesBucketVec_TruncatedValue_String_001, TestSize.Level0)
+{
+    LOG_INFO("UnmarshalValuesBucketVec_TruncatedValue_String_001 starts");
+    std::string payload = BuildSingleBucketPrefix(1);
+    AppendBucketEntryHeader(payload, static_cast<uint8_t>(DataShareValueObjectType::TYPE_STRING));
+    AppendSizeT(payload, 100); // string length, no content
+    MessageParcel parcel;
+    WriteVecPayload(parcel, payload);
+    std::vector<DataShareValuesBucket> buckets;
+    EXPECT_FALSE(ITypesUtil::UnmarshalValuesBucketVec(buckets, parcel));
+    LOG_INFO("UnmarshalValuesBucketVec_TruncatedValue_String_001 ends");
+}
+
+/**
+ * @tc.name: UnmarshalValuesBucketVec_TruncatedValue_Bool_001
+ * @tc.desc: Verify a TYPE_BOOL entry with no value bytes fails (covers TYPE_BOOL return-value check).
+ * @tc.type: FUNC
+ * @tc.require: issue1252
+ */
+HWTEST_F(DatashareItypesUtilsTest, UnmarshalValuesBucketVec_TruncatedValue_Bool_001, TestSize.Level0)
+{
+    LOG_INFO("UnmarshalValuesBucketVec_TruncatedValue_Bool_001 starts");
+    std::string payload = BuildSingleBucketPrefix(1);
+    AppendBucketEntryHeader(payload, static_cast<uint8_t>(DataShareValueObjectType::TYPE_BOOL));
+    MessageParcel parcel;
+    WriteVecPayload(parcel, payload);
+    std::vector<DataShareValuesBucket> buckets;
+    EXPECT_FALSE(ITypesUtil::UnmarshalValuesBucketVec(buckets, parcel));
+    LOG_INFO("UnmarshalValuesBucketVec_TruncatedValue_Bool_001 ends");
+}
+
+/**
+ * @tc.name: UnmarshalValuesBucketVec_TruncatedValue_Blob_001
+ * @tc.desc: Verify a TYPE_BLOB entry whose vec size exceeds remaining bytes fails
+ *           (covers TYPE_BLOB return-value check and UnmarshalBasicTypeVecToBuffer in_avail check).
+ * @tc.type: FUNC
+ * @tc.require: issue1252
+ */
+HWTEST_F(DatashareItypesUtilsTest, UnmarshalValuesBucketVec_TruncatedValue_Blob_001, TestSize.Level0)
+{
+    LOG_INFO("UnmarshalValuesBucketVec_TruncatedValue_Blob_001 starts");
+    std::string payload = BuildSingleBucketPrefix(1);
+    AppendBucketEntryHeader(payload, static_cast<uint8_t>(DataShareValueObjectType::TYPE_BLOB));
+    AppendSizeT(payload, 100); // vec size, no content
+    MessageParcel parcel;
+    WriteVecPayload(parcel, payload);
+    std::vector<DataShareValuesBucket> buckets;
+    EXPECT_FALSE(ITypesUtil::UnmarshalValuesBucketVec(buckets, parcel));
+    LOG_INFO("UnmarshalValuesBucketVec_TruncatedValue_Blob_001 ends");
+}
+
+/**
+ * @tc.name: UnmarshalValuesBucketVec_UnknownTypeId_001
+ * @tc.desc: Verify an entry whose typeId matches no defined type fails
+ *           (covers the default branch of UnmarshalValueObjectFromBuffer).
+ * @tc.type: FUNC
+ * @tc.require: issue1252
+ */
+HWTEST_F(DatashareItypesUtilsTest, UnmarshalValuesBucketVec_UnknownTypeId_001, TestSize.Level0)
+{
+    LOG_INFO("UnmarshalValuesBucketVec_UnknownTypeId_001 starts");
+    std::string payload = BuildSingleBucketPrefix(1);
+    AppendBucketEntryHeader(payload, 99); // no matching case
+    MessageParcel parcel;
+    WriteVecPayload(parcel, payload);
+    std::vector<DataShareValuesBucket> buckets;
+    EXPECT_FALSE(ITypesUtil::UnmarshalValuesBucketVec(buckets, parcel));
+    LOG_INFO("UnmarshalValuesBucketVec_UnknownTypeId_001 ends");
+}
+
+/**
+ * @tc.name: UnmarshalOperationStatementVec_SizeOverLimit_001
+ * @tc.desc: Verify UnmarshalOperationStatementVec returns false when the statement count exceeds
+ *           MAX_STATEMENT_COUNT (MAX_IPC_SIZE / MIN_STATEMENT_SIZE).
+ * @tc.type: FUNC
+ * @tc.require: issue1252
+ * @tc.step:
+ *    1. Build a raw payload whose first size_t (statement count) = MAX_STATEMENT_COUNT + 1.
+ *    2. Call UnmarshalOperationStatementVec.
+ * @tc.expect: Returns false; the over-limit count is rejected before the loop.
+ */
+HWTEST_F(DatashareItypesUtilsTest, UnmarshalOperationStatementVec_SizeOverLimit_001, TestSize.Level0)
+{
+    LOG_INFO("UnmarshalOperationStatementVec_SizeOverLimit_001 starts");
+    const size_t minStatementSize = 64;
+    const size_t maxStatementCount = TEST_MAX_IPC_SIZE / minStatementSize;
+    std::string payload;
+    AppendSizeT(payload, maxStatementCount + 1);
+    MessageParcel parcel;
+    WriteVecPayload(parcel, payload);
+    std::vector<OperationStatement> statements;
+    EXPECT_FALSE(ITypesUtil::UnmarshalOperationStatementVec(statements, parcel));
+    LOG_INFO("UnmarshalOperationStatementVec_SizeOverLimit_001 ends");
+}
+
+/**
+ * @tc.name: Marshal_OperationStatementVec_MultipleInvalid_001
+ * @tc.desc: Marshal two statements whose operationType is out of range and unmarshal them. The second
+ *           invalid statement exercises the invalidOperationCount != 0 branch (only the first invalid
+ *           op is captured), while the aggregate log still fires once after the loop.
+ * @tc.type: FUNC
+ * @tc.require: issue1252
+ * @tc.step:
+ *    1. Build two identical OperationStatements with operationType = static_cast<Operation>(4) (> DELETE).
+ *    2. Marshal and unmarshal the vector.
+ * @tc.expect: Both marshal and unmarshal succeed; two statements are restored.
+ */
+HWTEST_F(DatashareItypesUtilsTest, Marshal_OperationStatementVec_MultipleInvalid_001, TestSize.Level0)
+{
+    LOG_INFO("Marshal_OperationStatementVec_MultipleInvalid_001 starts");
+    std::vector<OperationStatement> statements;
+    OperationStatement statement;
+    statement.operationType = static_cast<Operation>(4); // exceeds DELETE, IsOperationTypeValid() == false
+    statement.uri = "datashare://invalid";
+    statement.predicates.SetWhereClause("`DB_NUM` > 100");
+    statement.valuesBucket.Put("key", 123);
+    statement.backReference.SetColumn("column");
+    statement.backReference.SetFromIndex(1);
+    statements.emplace_back(statement);
+    statements.emplace_back(statement);
+
+    MessageParcel parcel;
+    ASSERT_TRUE(ITypesUtil::MarshalOperationStatementVec(statements, parcel));
+
+    std::vector<OperationStatement> out;
+    ASSERT_TRUE(ITypesUtil::UnmarshalOperationStatementVec(out, parcel));
+    EXPECT_EQ(out.size(), statements.size());
+    LOG_INFO("Marshal_OperationStatementVec_MultipleInvalid_001 ends");
+}
+
+/**
+ * @tc.name: UnmarshalDataProxyChangeInfoVec_SizeOverLimit_001
+ * @tc.desc: Verify UnmarshalDataProxyChangeInfoVec returns false when the change-info count exceeds
+ *           PROXY_DATA_MAX_COUNT (64). Targeted: the first size_t is exactly 65.
+ * @tc.type: FUNC
+ * @tc.require: issue1252
+ * @tc.step:
+ *    1. Build a raw payload whose first size_t (count) = PROXY_DATA_MAX_COUNT + 1.
+ *    2. Call UnmarshalDataProxyChangeInfoVec.
+ * @tc.expect: Returns false; the over-limit count is rejected before the loop.
+ */
+HWTEST_F(DatashareItypesUtilsTest, UnmarshalDataProxyChangeInfoVec_SizeOverLimit_001, TestSize.Level0)
+{
+    LOG_INFO("UnmarshalDataProxyChangeInfoVec_SizeOverLimit_001 starts");
+    std::string payload;
+    AppendSizeT(payload, TEST_PROXY_DATA_MAX_COUNT + 1); // 65
+    MessageParcel parcel;
+    WriteVecPayload(parcel, payload);
+    std::vector<DataProxyChangeInfo> changeInfos;
+    EXPECT_FALSE(ITypesUtil::UnmarshalDataProxyChangeInfoVec(changeInfos, parcel));
+    LOG_INFO("UnmarshalDataProxyChangeInfoVec_SizeOverLimit_001 ends");
+}
 }
 }
