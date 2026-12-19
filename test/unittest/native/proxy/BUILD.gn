@@ -45,6 +45,7 @@ ohos_unittest("DataShareManagerImplTest") {
     "${datashare_innerapi_path}/common/include",
     "${datashare_native_provider_path}/include",
     "${datashare_native_proxy_path}/include",
+    "${datashare_base_path}/test/native/unittest/mock",
   ]
  
   sources = [ "${datashare_base_path}/test/unittest/native/proxy/src/data_share_manager_impl_test.cpp" ]
@@ -72,6 +73,7 @@ ohos_unittest("DataShareManagerImplTest") {
     "hitrace:hitrace_meter",
     "ipc:ipc_single",
     "ipc:ipc_napi",
+    "googletest:gmock_main",
     "relational_store:rdb_data_ability_adapter",
     "samgr:samgr_proxy",
   ]

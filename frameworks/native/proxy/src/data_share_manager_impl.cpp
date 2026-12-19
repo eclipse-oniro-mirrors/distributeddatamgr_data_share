@@ -156,8 +156,9 @@ int32_t DataShareManagerImpl::RegisterClientDeathObserver()
     }
 
     auto status = dataMgrService_->RegisterClientDeathObserver(bundleName_, clientDeathObserverPtr_);
-    if (!status) {
-        LOG_ERROR("RegisterClientDeathObserver failed, bundleName is %{public}s", bundleName_.c_str());
+    if (status != E_OK) {
+        LOG_ERROR("RegisterClientDeathObserver failed, status: %{public}d, bundleName is %{public}s",
+            status, bundleName_.c_str());
         return DATA_SHARE_ERROR;
     }
     return E_OK;

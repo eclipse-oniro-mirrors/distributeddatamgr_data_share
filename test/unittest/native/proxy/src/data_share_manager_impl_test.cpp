@@ -18,8 +18,10 @@
 #include <gtest/gtest.h>
 
 #include "datashare_log.h"
+#include "gmock/gmock.h"
 #include "idata_share_client_death_observer.h"
 #include "ikvstore_data_service.h"
+#include "ikvstore_data_service_mock.h"
 #include "iremote_object.h"
 #include "iservice_registry.h"
 #include "refbase.h"
@@ -197,6 +199,87 @@ HWTEST_F(DataShareManagerImplTest, RegisterClientDeathObserver001, TestSize.Leve
     auto status = manager->RegisterClientDeathObserver();
     ASSERT_NE(status, E_OK);
     LOG_INFO("DataShareManagerImplTest RegisterClientDeathObserver001::End");
+}
+
+/**
+ * @tc.name: RegisterClientDeathObserver002
+ * @tc.desc: test RegisterClientDeathObserver returns E_OK when service registration succeeds (status == E_OK),
+ *           covering the success branch after the status-check fix.
+ * @tc.type: FUNC
+ * @tc.require: None
+ */
+HWTEST_F(DataShareManagerImplTest, RegisterClientDeathObserver002, TestSize.Level0)
+{
+    LOG_INFO("DataShareManagerImplTest RegisterClientDeathObserver002::Start");
+    auto manager = DataShareManagerImpl::GetInstance();
+    ASSERT_NE(manager, nullptr);
+    sptr<IRemoteObject> remoteObject = new (std::nothrow) RemoteObjectTest(u"OHOS.DataShare.IDataShare");
+    ASSERT_NE(remoteObject, nullptr);
+    sptr<MockDataShareKvServiceProxy> mockProxy = new (std::nothrow) MockDataShareKvServiceProxy(remoteObject);
+    ASSERT_NE(mockProxy, nullptr);
+    manager->dataMgrService_ = (sptr<DataShareKvServiceProxy>)mockProxy;
+    manager->bundleName_ = "com.test.register.success";
+    manager->clientDeathObserverPtr_ = new (std::nothrow) DataShareClientDeathObserverStub();
+    ASSERT_NE(manager->clientDeathObserverPtr_, nullptr);
+    EXPECT_CALL(*mockProxy, RegisterClientDeathObserver(testing::_, testing::_)).WillOnce(testing::Return(E_OK));
+    auto status = manager->RegisterClientDeathObserver();
+    EXPECT_EQ(status, E_OK);
+    LOG_INFO("DataShareManagerImplTest RegisterClientDeathObserver002::End");
+}
+
+/**
+ * @tc.name: RegisterClientDeathObserver003
+ * @tc.desc: test RegisterClientDeathObserver returns DATA_SHARE_ERROR when service registration fails
+ *           (status != E_OK), covering the failure branch after the status-check fix.
+ * @tc.type: FUNC
+ * @tc.require: None
+ */
+HWTEST_F(DataShareManagerImplTest, RegisterClientDeathObserver003, TestSize.Level0)
+{
+    LOG_INFO("DataShareManagerImplTest RegisterClientDeathObserver003::Start");
+    auto manager = DataShareManagerImpl::GetInstance();
+    ASSERT_NE(manager, nullptr);
+    sptr<IRemoteObject> remoteObject = new (std::nothrow) RemoteObjectTest(u"OHOS.DataShare.IDataShare");
+    ASSERT_NE(remoteObject, nullptr);
+    sptr<MockDataShareKvServiceProxy> mockProxy = new (std::nothrow) MockDataShareKvServiceProxy(remoteObject);
+    ASSERT_NE(mockProxy, nullptr);
+    manager->dataMgrService_ = (sptr<DataShareKvServiceProxy>)mockProxy;
+    manager->bundleName_ = "com.test.register.fail";
+    manager->clientDeathObserverPtr_ = new (std::nothrow) DataShareClientDeathObserverStub();
+    ASSERT_NE(manager->clientDeathObserverPtr_, nullptr);
+    EXPECT_CALL(*mockProxy, RegisterClientDeathObserver(testing::_, testing::_)).WillOnce(testing::Return(-1));
+    auto status = manager->RegisterClientDeathObserver();
+    EXPECT_EQ(status, DATA_SHARE_ERROR);
+    LOG_INFO("DataShareManagerImplTest RegisterClientDeathObserver003::End");
+}
+
+/**
+ * @tc.name: RegisterClientDeathObserver004
+ * @tc.desc: test RegisterClientDeathObserver fetches bundleName from service when bundleName_ is empty and the
+ *           fetch succeeds, then registration succeeds. Covers the GetSelfBundleName success sub-branch.
+ * @tc.type: FUNC
+ * @tc.require: None
+ */
+HWTEST_F(DataShareManagerImplTest, RegisterClientDeathObserver004, TestSize.Level0)
+{
+    LOG_INFO("DataShareManagerImplTest RegisterClientDeathObserver004::Start");
+    auto manager = DataShareManagerImpl::GetInstance();
+    ASSERT_NE(manager, nullptr);
+    sptr<IRemoteObject> remoteObject = new (std::nothrow) RemoteObjectTest(u"OHOS.DataShare.IDataShare");
+    ASSERT_NE(remoteObject, nullptr);
+    sptr<MockDataShareKvServiceProxy> mockProxy = new (std::nothrow) MockDataShareKvServiceProxy(remoteObject);
+    ASSERT_NE(mockProxy, nullptr);
+    manager->dataMgrService_ = (sptr<DataShareKvServiceProxy>)mockProxy;
+    manager->bundleName_ = "";
+    manager->clientDeathObserverPtr_ = new (std::nothrow) DataShareClientDeathObserverStub();
+    ASSERT_NE(manager->clientDeathObserverPtr_, nullptr);
+    EXPECT_CALL(*mockProxy, GetSelfBundleNameFromDataService())
+        .WillOnce(testing::Return(std::make_pair(E_OK, std::string("com.test.from.service"))));
+    EXPECT_CALL(*mockProxy, RegisterClientDeathObserver(testing::_, testing::_)).WillOnce(testing::Return(E_OK));
+    auto status = manager->RegisterClientDeathObserver();
+    EXPECT_EQ(status, E_OK);
+    EXPECT_EQ(manager->bundleName_, "com.test.from.service");
+    LOG_INFO("DataShareManagerImplTest RegisterClientDeathObserver004::End");
 }
 }
 }

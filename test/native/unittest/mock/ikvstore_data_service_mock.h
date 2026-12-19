@@ -30,6 +30,7 @@ public:
     MOCK_METHOD(sptr<IRemoteObject>, GetFeatureInterface, (const std::string &name), (override));
     MOCK_METHOD(int32_t, RegisterClientDeathObserver, (const std::string &appId, sptr<IRemoteObject> observer),
         (override));
+    MOCK_METHOD((std::pair<int32_t, std::string>), GetSelfBundleNameFromDataService, (), (override));
 };
 }
 }
