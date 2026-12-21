@@ -44,7 +44,13 @@ public:
 void DataShareManagerImplTest::SetUpTestCase(void) {}
 void DataShareManagerImplTest::TearDownTestCase(void) {}
 void DataShareManagerImplTest::SetUp(void) {}
-void DataShareManagerImplTest::TearDown(void) {}
+void DataShareManagerImplTest::TearDown(void)
+{
+    auto manager = DataShareManagerImpl::GetInstance();
+    if (manager != nullptr) {
+        manager->dataMgrService_ = nullptr;
+    }
+}
 
 class RemoteObjectTest : public IRemoteObject {
 public:
