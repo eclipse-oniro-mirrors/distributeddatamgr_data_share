@@ -179,25 +179,29 @@ HWTEST_F(DataShareManagerImplTest, GetProxy001, TestSize.Level0)
 
 /**
  * @tc.name: RegisterClientDeathObserver001
- * @tc.desc: test RegisterClientDeathObserver normal func
+ * @tc.desc: test RegisterClientDeathObserver returns DATA_SHARE_ERROR when
+ *           GetSelfBundleNameFromDataService fails (bundleName_ is empty and
+ *           the service returns an error), covering the bundleName fetch failure branch.
  * @tc.type: FUNC
+ * @tc.require: None
  */
 HWTEST_F(DataShareManagerImplTest, RegisterClientDeathObserver001, TestSize.Level0)
 {
     LOG_INFO("DataShareManagerImplTest RegisterClientDeathObserver001::Start");
     auto manager = DataShareManagerImpl::GetInstance();
-
-    auto SysManager = SystemAbilityManagerClient::GetInstance().GetSystemAbilityManager();
-    auto remoteObject = SysManager->CheckSystemAbility(DISTRIBUTED_KV_DATA_SERVICE_ABILITY_ID);
-
-    std::u16string tokenString = u"OHOS.DataShare.IDataShare";
-    remoteObject = new (std::nothrow) RemoteObjectTest(tokenString);
-
-    sptr<DataShareKvServiceProxy> proxy = new (std::nothrow)DataShareKvServiceProxy(remoteObject);
-
-    manager->dataMgrService_ = proxy;
+    ASSERT_NE(manager, nullptr);
+    sptr<IRemoteObject> remoteObject = new (std::nothrow) RemoteObjectTest(u"OHOS.DataShare.IDataShare");
+    ASSERT_NE(remoteObject, nullptr);
+    sptr<MockDataShareKvServiceProxy> mockProxy = new (std::nothrow) MockDataShareKvServiceProxy(remoteObject);
+    ASSERT_NE(mockProxy, nullptr);
+    manager->dataMgrService_ = (sptr<DataShareKvServiceProxy>)mockProxy;
+    manager->bundleName_ = "";
+    manager->clientDeathObserverPtr_ = new (std::nothrow) DataShareClientDeathObserverStub();
+    ASSERT_NE(manager->clientDeathObserverPtr_, nullptr);
+    EXPECT_CALL(*mockProxy, GetSelfBundleNameFromDataService())
+        .WillOnce(testing::Return(std::make_pair(DATA_SHARE_ERROR, std::string(""))));
     auto status = manager->RegisterClientDeathObserver();
-    ASSERT_NE(status, E_OK);
+    EXPECT_EQ(status, DATA_SHARE_ERROR);
     LOG_INFO("DataShareManagerImplTest RegisterClientDeathObserver001::End");
 }
 
