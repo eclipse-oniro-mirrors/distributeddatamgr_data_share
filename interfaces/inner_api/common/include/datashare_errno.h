@@ -294,6 +294,16 @@ constexpr int E_FIELD_INVALID = (E_BASE + 88);
 * @brief The error code for system ability manager operate failed.
 */
 constexpr int E_SYSTEM_ABILITY_OPERATE_FAILED = (E_BASE + 89);
+
+/**
+* @brief The error code for invalid argument when calling resultset methods.
+*/
+constexpr int E_RESULTSET_INVALID = (E_BASE + 90);
+
+/**
+* @brief The error code for row / column out of range when calling resultset methods.
+*/
+constexpr int E_RESULTSET_OUT_OF_RANGE = (E_BASE + 91);
 } // namespace DataShare
 } // namespace OHOS
 

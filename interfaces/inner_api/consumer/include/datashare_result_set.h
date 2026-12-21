@@ -25,6 +25,7 @@
 #include "datashare_abs_result_set.h"
 #include "datashare_errno.h"
 #include "datashare_shared_result_set.h"
+#include "datashare_values_bucket.h"
 #include "message_parcel.h"
 #include "result_set_bridge.h"
 
@@ -133,6 +134,27 @@ public:
     int GetRowCount(int &count) override;
 
     /**
+     * @brief Get the current row as a DataShareValuesBucket.
+     *
+     * @param valuesBucket Indicates the DataShareValuesBucket to store the row data.
+     *
+     * @return Return E_OK if success, other values indicate failure.
+     */
+    int GetRow(DataShareValuesBucket &valuesBucket);
+
+    /**
+     * @brief Get multiple rows from the specified position or current position.
+     *
+     * @param maxCount Indicates the maximum number of rows to obtain.
+     * @param position Indicates the starting position to obtain data. If position < 0, data is obtained
+     *                 starting from the current row.
+     * @param resultBuckets Indicates the vector to store the result rows.
+     *
+     * @return Return E_OK if success, other values indicate failure.
+     */
+    int GetRows(int32_t maxCount, int32_t position, std::vector<DataShareValuesBucket> &resultBuckets);
+
+    /**
      * Obtains a block from the SharedResultSet.
      */
     std::shared_ptr<AppDataFwk::SharedBlock> GetBlock() override;
@@ -194,6 +216,13 @@ private:
     std::shared_ptr<AppDataFwk::SharedBlock> sharedBlock_ = nullptr;
     std::shared_ptr<DataShareBlockWriterImpl> blockWriter_ = nullptr;
     std::shared_ptr<ResultSetBridge> bridge_ = nullptr;
+
+    int GetRowSingleColumn(const std::string &columnName, int columnIndex, DataShareValuesBucket &valuesBucket);
+    int FillColumnString(const std::string &columnName, int columnIndex, DataShareValuesBucket &valuesBucket);
+    int FillColumnInteger(const std::string &columnName, int columnIndex, DataShareValuesBucket &valuesBucket);
+    int FillColumnFloat(const std::string &columnName, int columnIndex, DataShareValuesBucket &valuesBucket);
+    int FillColumnBlob(const std::string &columnName, int columnIndex, DataShareValuesBucket &valuesBucket);
+    int PrepareGetRows(int32_t maxCount, int32_t position, int32_t &rowCount);
 };
 } // namespace DataShare
 } // namespace OHOS

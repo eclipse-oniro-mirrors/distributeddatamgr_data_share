@@ -33,6 +33,8 @@ struct I32ResultWrap;
 struct StringResultWrap;
 struct I64ResultWrap;
 struct ValuesBucketKvItem;
+struct ValuesBucketHashWrap;
+struct ValuesBucketArrayWrap;
 struct ValueType;
 struct PublishedItem;
 struct PublishSretParam;
@@ -65,6 +67,11 @@ const int EXCEPTION_URI_NOT_EXIST = 15700011;
 const int EXCEPTION_DATA_AREA_NOT_EXIST = 15700012;
 const int EXCEPTION_HELPER_CLOSED = 15700013;
 const int EXCEPTION_PROXY_PARAMETER_CHECK = 15700014;
+// DataShareResultSet error codes
+const int EXCEPTION_RESULT_SET_INTERNAL = 15600000;
+const int EXCEPTION_RESULT_SET_CLOSED = 15600001;
+const int EXCEPTION_RESULT_SET_EMPTY_OR_OUT_OF_BOUNDS = 15600002;
+const int EXCEPTION_RESULT_SET_INVALID_ARGS = 15600003;
 const int EXCEPTION_NO_PERMISSION_ACCESS_URI = 15700015;
 const int EXCEPTION_SUBSCRIBERS_SIZE_INVALID = 15700016;
 const int MAX_VALID_SUBSCRIBERS = 50;
@@ -126,6 +133,9 @@ void Close(int64_t resultSetPtr);
 int GetColumnIndex(int64_t resultSetPtr, rust::String columnName);
 rust::String GetColumnName(int64_t resultSetPtr, int columnIndex);
 int32_t GetDataType(int64_t resultSetPtr, int columnIndex);
+int32_t GetRow(int64_t resultSetPtr, ValuesBucketHashWrap &bucket);
+int32_t GetRows(int64_t resultSetPtr, int32_t maxCount, int32_t position,
+    bool hasPosition, ValuesBucketArrayWrap &buckets);
 
 int64_t DataSharePredicatesNew();
 void DataSharePredicatesClean(int64_t predicatesPtr);

@@ -23,6 +23,7 @@ import DataShareSelfAccessPutValueTest from './dataShareSelfAccessPutValue.test.
 import DataShareSelfAccessRemoveValueTest from './dataShareSelfAccessRemoveValue.test.ets';
 import DataShareSelfAccessGetValuesTest from './dataShareSelfAccessGetValues.test.ets';
 import DataShareCleanInvalidDataTest from './dataShareCleanInvalidData.test.ets';
+import ResultSetGetRowTest from './resultSetGetRow.test.ets';
 
 export default function testsuite() {
   DataSharePredicatesKVEtsTest();
@@ -35,4 +36,5 @@ export default function testsuite() {
   DataShareSelfAccessRemoveValueTest();
   DataShareSelfAccessGetValuesTest();
   DataShareCleanInvalidDataTest();
+  ResultSetGetRowTest();
 }

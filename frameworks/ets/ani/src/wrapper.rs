@@ -64,6 +64,11 @@ pub const fn convert_to_business_error(code: i32) -> BusinessError {
         15700013 => BusinessError::new_static(code, "The DataShareHelper instance is already closed."),
         15700014 => BusinessError::new_static(code, "Proxy parameter check error. Possible causes: 1. Over limit; 2. Incompatible config type; 3. Key not exist."),
         15700015 => BusinessError::new_static(code, "No permission to access the URI."),
+        // DataShareResultSet error codes
+        15600000 => BusinessError::new_static(code, "Internal error. Possible causes: System error."),
+        15600001 => BusinessError::new_static(code, "The DataShareResultSet instance is already closed."),
+        15600002 => BusinessError::new_static(code, "The DataShareResultSet is empty or the row index is out of bounds."),
+        15600003 => BusinessError::new_static(code, "Invalid arguments. Possible causes: The input arguments are out of the valid range."),
         _ => BusinessError::new_static(code, "Unknown error"),
     }
 }
@@ -365,6 +370,10 @@ pub mod ffi {
             key: String,
             new_hashmap: bool,
         );
+        unsafe fn values_bucket_array_add_single_bucket(
+            value_buckets: &mut ValuesBucketArrayWrap,
+            value_bucket: *const ValuesBucketHashWrap,
+        );
         fn call_arkts_update(
             extension_ability_ptr: i64,
             env_ptr: i64,
@@ -532,6 +541,8 @@ pub mod ffi {
         fn GetColumnIndex(resultSetPtr: i64, s: String) -> i32;
         fn GetColumnName(resultSetPtr: i64, columnIndex: i32) -> String;
         fn GetDataType(resultSetPtr: i64, columnIndex: i32) -> i32;
+        fn GetRow(resultSetPtr: i64, bucket: &mut ValuesBucketHashWrap) -> i32;
+        fn GetRows(resultSetPtr: i64, maxCount: i32, position: i32, has_position: bool, buckets: &mut ValuesBucketArrayWrap) -> i32;
 
         fn DataSharePredicatesNew() -> i64;
         fn DataSharePredicatesClean(predicatesPtr: i64);

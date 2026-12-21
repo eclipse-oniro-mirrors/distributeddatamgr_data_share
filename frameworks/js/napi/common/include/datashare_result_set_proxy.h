@@ -19,7 +19,9 @@
 #define DATASHARE_RESULT_SET_PROXY
 
 #include <memory>
+#include "async_call.h"
 #include "datashare_result_set.h"
+#include "datashare_values_bucket.h"
 #include "js_proxy.h"
 #include "napi/native_api.h"
 #include "napi/native_common.h"
@@ -39,8 +41,18 @@ public:
     static napi_value GetConstructor(napi_env env);
 
 private:
+    struct DataShareResultSetContext : public AsyncCall::Context {
+        int32_t maxCount = -1;
+        int32_t position = -1;
+        std::shared_ptr<DataShareResultSet> resultSet = nullptr;
+        std::vector<DataShareValuesBucket> resultBuckets;
+        DataShareResultSetContext() : Context(nullptr, nullptr) {}
+    };
+
     static std::shared_ptr<DataShareResultSet> GetInnerResultSet(napi_env env, napi_callback_info info);
     static napi_value Initialize(napi_env env, napi_callback_info info);
+    static napi_status ParseGetRowsArgs(napi_env env, size_t argc, napi_value *argv, napi_value self,
+        DataShareResultSetContext *context);
 
     static napi_value GoToFirstRow(napi_env env, napi_callback_info info);
     static napi_value GoToLastRow(napi_env env, napi_callback_info info);
@@ -61,6 +73,8 @@ private:
     static napi_value GetColumnCount(napi_env env, napi_callback_info info);
     static napi_value GetRowCount(napi_env env, napi_callback_info info);
     static napi_value IsClosed(napi_env env, napi_callback_info info);
+    static napi_value GetRow(napi_env env, napi_callback_info info);
+    static napi_value GetRows(napi_env env, napi_callback_info info);
 };
 } // namespace DataShare
 } // namespace OHOS

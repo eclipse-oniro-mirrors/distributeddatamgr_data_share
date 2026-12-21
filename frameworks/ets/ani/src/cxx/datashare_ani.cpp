@@ -348,6 +348,100 @@ int32_t GetDataType(int64_t resultSetPtr, int columnIndex)
     return static_cast<int32_t>(dataType);
 }
 
+static int add_cpp_valuesbucket_to_rust_valuesbucket(
+    ValuesBucketHashWrap &rustbucket, const DataShareValuesBucket &cppbucket)
+{
+    for (const auto &kv : cppbucket.valuesMap) {
+        const std::string &key = kv.first;
+        rust::String keyRust = rust::String(key);
+        const DataShareValueObject::Type &value = kv.second;
+        if (std::get_if<std::monostate>(&value) != nullptr) {
+            value_bucket_push_kv_null(rustbucket, keyRust);
+        } else if (auto *intVal = std::get_if<int64_t>(&value)) {
+            value_bucket_push_kv_i64(rustbucket, keyRust, *intVal);
+        } else if (auto *doubleVal = std::get_if<double>(&value)) {
+            value_bucket_push_kv_f64(rustbucket, keyRust, *doubleVal);
+        } else if (auto *stringVal = std::get_if<std::string>(&value)) {
+            rust::String strRust = rust::String(*stringVal);
+            value_bucket_push_kv_str(rustbucket, keyRust, strRust);
+        } else if (auto *boolVal = std::get_if<bool>(&value)) {
+            value_bucket_push_kv_boolean(rustbucket, keyRust, *boolVal);
+        } else if (auto *blobVal = std::get_if<std::vector<uint8_t>>(&value)) {
+            rust::Vec<uint8_t> blob = convert_cpp_vector_to_rust_vec(*blobVal);
+            value_bucket_push_kv_uint8array(rustbucket, keyRust, blob);
+        } else {
+            LOG_ERROR("GetRow failed to parse vb type");
+            return EXCEPTION_RESULT_SET_INTERNAL;
+        }
+    }
+    return E_OK;
+}
+
+int32_t GetRow(int64_t resultSetPtr, ValuesBucketHashWrap &bucket)
+{
+    uint64_t tokenId = IPCSkeleton::GetSelfTokenID();
+    if (!Security::AccessToken::TokenIdKit::IsSystemAppByFullTokenID(tokenId)) {
+        LOG_ERROR("GetRow failed, not system app");
+        return EXCEPTION_SYSTEMAPP_CHECK;
+    }
+    auto resultSet = reinterpret_cast<ResultSetHolder*>(resultSetPtr);
+    if (resultSet == nullptr || resultSet->resultSetPtr_ == nullptr) {
+        LOG_ERROR("resultSet is null.");
+        return EXCEPTION_RESULT_SET_CLOSED;
+    }
+    DataShareValuesBucket valuesBucket;
+    int errCode = resultSet->resultSetPtr_->GetRow(valuesBucket);
+    if (errCode != E_OK) {
+        LOG_ERROR("GetRow failed code:%{public}d", errCode);
+        return (errCode == E_ERROR) ? EXCEPTION_RESULT_SET_EMPTY_OR_OUT_OF_BOUNDS : EXCEPTION_RESULT_SET_INTERNAL;
+    }
+    if (add_cpp_valuesbucket_to_rust_valuesbucket(bucket, valuesBucket) != E_OK) {
+        LOG_ERROR("add_cpp_valuesbucket_to_rust_valuesbucket failed");
+        return EXCEPTION_RESULT_SET_INTERNAL;
+    }
+    return E_OK;
+}
+
+int32_t GetRows(int64_t resultSetPtr, int32_t maxCount, int32_t position,
+    bool hasPosition, ValuesBucketArrayWrap &buckets)
+{
+    uint64_t tokenId = IPCSkeleton::GetSelfTokenID();
+    if (!Security::AccessToken::TokenIdKit::IsSystemAppByFullTokenID(tokenId)) {
+        LOG_ERROR("GetRows failed, not system app");
+        return EXCEPTION_SYSTEMAPP_CHECK;
+    }
+    auto resultSet = reinterpret_cast<ResultSetHolder*>(resultSetPtr);
+    if (resultSet == nullptr || resultSet->resultSetPtr_ == nullptr) {
+        LOG_ERROR("resultSet is null.");
+        return EXCEPTION_RESULT_SET_CLOSED;
+    }
+    if (maxCount <= 0 || (hasPosition && position < 0)) {
+        LOG_ERROR("invalid arguments, maxCount: %{public}d, position: %{public}d", maxCount, position);
+        return EXCEPTION_RESULT_SET_INVALID_ARGS;
+    }
+    std::vector<DataShareValuesBucket> rows;
+    int errCode = resultSet->resultSetPtr_->GetRows(maxCount, position, rows);
+    if (errCode != E_OK) {
+        LOG_ERROR("GetRows failed code:%{public}d", errCode);
+        if (errCode == E_RESULTSET_INVALID) {
+            return EXCEPTION_RESULT_SET_INVALID_ARGS;
+        }
+        if (errCode == E_RESULTSET_OUT_OF_RANGE) {
+            return EXCEPTION_RESULT_SET_EMPTY_OR_OUT_OF_BOUNDS;
+        }
+        return EXCEPTION_RESULT_SET_INTERNAL;
+    }
+    for (size_t i = 0; i < rows.size(); i++) {
+        rust::Box<ValuesBucketHashWrap> bucket = rust_create_values_bucket();
+        if (add_cpp_valuesbucket_to_rust_valuesbucket(*bucket, rows[i]) != E_OK) {
+            LOG_ERROR("add_cpp_valuesbucket_to_rust_valuesbucket failed");
+            return EXCEPTION_RESULT_SET_INTERNAL;
+        }
+        values_bucket_array_add_single_bucket(buckets, &*bucket);
+    }
+    return E_OK;
+}
+
 // @ohos.data.dataSharePredicates.d.ets
 int64_t DataSharePredicatesNew()
 {
