@@ -24,6 +24,7 @@
 #include "datashare_connection.h"
 #include "datashare_errno.h"
 #include "datashare_helper.h"
+#include "datashare_itypes_utils.h"
 #include "datashare_log.h"
 #include "extension_manager_proxy.h"
 #include "general_controller.h"
@@ -79,6 +80,78 @@ public:
     {
         GTEST_LOG_(INFO) << "OnChange enter";
     }
+};
+
+class NotifyChangeRemoteMock : public IRemoteObject {
+public:
+    explicit NotifyChangeRemoteMock(std::u16string descriptor) : IRemoteObject(descriptor) {}
+    ~NotifyChangeRemoteMock() {}
+
+    int32_t GetObjectRefCount()
+    {
+        return 0;
+    }
+    int SendRequest(uint32_t code, MessageParcel &data, MessageParcel &reply, MessageOption &option)
+    {
+        lastCode_ = code;
+        lastFlags_ = option.GetFlags();
+        lastInterfaceToken_ = data.ReadInterfaceToken();
+        Uri uri("");
+        ITypesUtil::Unmarshal(data, uri);
+        lastUri_ = uri.ToString();
+        callCount_++;
+        return sendResult_;
+    }
+    bool AddDeathRecipient(const sptr<DeathRecipient> &recipient)
+    {
+        return true;
+    }
+    bool RemoveDeathRecipient(const sptr<DeathRecipient> &recipient)
+    {
+        return true;
+    }
+    int Dump(int fd, const std::vector<std::u16string> &args)
+    {
+        return 0;
+    }
+
+    void SetSendResult(int32_t sendResult)
+    {
+        sendResult_ = sendResult;
+    }
+
+    int32_t GetCallCount() const
+    {
+        return callCount_;
+    }
+
+    uint32_t GetLastCode() const
+    {
+        return lastCode_;
+    }
+
+    int32_t GetLastFlags() const
+    {
+        return lastFlags_;
+    }
+
+    std::u16string GetLastInterfaceToken() const
+    {
+        return lastInterfaceToken_;
+    }
+
+    std::string GetLastUri() const
+    {
+        return lastUri_;
+    }
+
+private:
+    int32_t sendResult_ = 0;
+    int32_t callCount_ = 0;
+    uint32_t lastCode_ = 0;
+    int32_t lastFlags_ = 0;
+    std::u16string lastInterfaceToken_;
+    std::string lastUri_;
 };
 
 std::string DATA_SHARE_URI = "datashare:///com.acts.datasharetest";
@@ -249,6 +322,134 @@ HWTEST_F(DataShareProxyTest, DataShareProxy_NotifyChangeExtProvider_Test_001, Te
     EXPECT_EQ(ret, 0);
 
     LOG_INFO("DataShareProxy_NotifyChangeExtProvider_Test_001::End");
+}
+
+/**
+ * @tc.name: DataShareProxy_NotifyChange_Test_001
+ * @tc.desc: Verify DataShareProxy::NotifyChange sends the CMD_NOTIFY_CHANGE request asynchronously: the
+ *           MessageOption flags equal TF_ASYNC (no waiting for reply), the interface token and Uri are correctly
+ *           marshalled, and the method returns true on a successful send.
+ * @tc.type: FUNC
+ * @tc.require: NA
+ * @tc.precon:
+    1. NotifyChangeRemoteMock records the request code, option flags, interface token, and marshalled Uri of each
+       SendRequest call and returns a configurable result (0 by default).
+    2. DataShareProxy can be constructed directly from a NotifyChangeRemoteMock remote object.
+ * @tc.step:
+    1. Create a NotifyChangeRemoteMock instance and a DataShareProxy bound to it.
+    2. Call NotifyChange with DATA_SHARE_URI.
+    3. Check the return value, then check the code, flags, interface token and Uri recorded by the mock.
+ * @tc.expect:
+    1. NotifyChange returns true and SendRequest was called exactly once.
+    2. The request code is CMD_NOTIFY_CHANGE.
+    3. The option flags equal MessageOption::TF_ASYNC (asynchronous transaction, no reply expected).
+    4. The interface token equals DataShareProxy::GetDescriptor() and the Uri round-trips to DATA_SHARE_URI.
+ */
+HWTEST_F(DataShareProxyTest, DataShareProxy_NotifyChange_Test_001, TestSize.Level0)
+{
+    LOG_INFO("DataShareProxy_NotifyChange_Test_001::Start");
+
+    Uri uri(DATA_SHARE_URI);
+    std::u16string tokenString = u"OHOS.DataShare.IDataShare";
+    sptr<NotifyChangeRemoteMock> remote = new (std::nothrow) NotifyChangeRemoteMock(tokenString);
+    ASSERT_NE(remote, nullptr);
+    std::shared_ptr<DataShareProxy> tokenProxy = std::make_shared<DataShareProxy>(remote);
+    ASSERT_NE(tokenProxy, nullptr);
+
+    bool ret = tokenProxy->NotifyChange(uri);
+    EXPECT_TRUE(ret);
+    EXPECT_EQ(remote->GetCallCount(), 1);
+    EXPECT_EQ(remote->GetLastCode(),
+        static_cast<uint32_t>(DistributedShare::DataShare::IDataShareInterfaceCode::CMD_NOTIFY_CHANGE));
+    EXPECT_EQ(remote->GetLastFlags(), static_cast<int32_t>(MessageOption::TF_ASYNC));
+    EXPECT_EQ(remote->GetLastInterfaceToken(), DataShareProxy::GetDescriptor());
+    EXPECT_EQ(remote->GetLastUri(), DATA_SHARE_URI);
+
+    LOG_INFO("DataShareProxy_NotifyChange_Test_001::End");
+}
+
+/**
+ * @tc.name: DataShareProxy_NotifyChange_Test_002
+ * @tc.desc: Verify DataShareProxy::NotifyChange returns false when SendRequest fails with a non-zero result,
+ *           even in asynchronous mode.
+ * @tc.type: FUNC
+ * @tc.require: NA
+ * @tc.precon:
+    1. NotifyChangeRemoteMock can be configured to return a non-zero (failure) result from SendRequest.
+    2. DataShareProxy can be constructed directly from a NotifyChangeRemoteMock remote object.
+ * @tc.step:
+    1. Create a NotifyChangeRemoteMock instance, configure its SendRequest result to 1, and create a
+       DataShareProxy bound to it.
+    2. Call NotifyChange with DATA_SHARE_URI and check the return value.
+    3. Check that SendRequest was still invoked once with TF_ASYNC flags.
+ * @tc.expect:
+    1. NotifyChange returns false.
+    2. The mock recorded exactly one call with flags equal to MessageOption::TF_ASYNC.
+ */
+HWTEST_F(DataShareProxyTest, DataShareProxy_NotifyChange_Test_002, TestSize.Level0)
+{
+    LOG_INFO("DataShareProxy_NotifyChange_Test_002::Start");
+
+    Uri uri(DATA_SHARE_URI);
+    std::u16string tokenString = u"OHOS.DataShare.IDataShare";
+    sptr<NotifyChangeRemoteMock> remote = new (std::nothrow) NotifyChangeRemoteMock(tokenString);
+    ASSERT_NE(remote, nullptr);
+    remote->SetSendResult(1);
+    std::shared_ptr<DataShareProxy> tokenProxy = std::make_shared<DataShareProxy>(remote);
+    ASSERT_NE(tokenProxy, nullptr);
+
+    bool ret = tokenProxy->NotifyChange(uri);
+    EXPECT_FALSE(ret);
+    EXPECT_EQ(remote->GetCallCount(), 1);
+    EXPECT_EQ(remote->GetLastFlags(), static_cast<int32_t>(MessageOption::TF_ASYNC));
+
+    LOG_INFO("DataShareProxy_NotifyChange_Test_002::End");
+}
+
+/**
+ * @tc.name: DataShareProxy_NotifyChange_Test_003
+ * @tc.desc: Verify GeneralControllerProviderImpl::NotifyChange forwards to DataShareProxy::NotifyChange and the
+ *           request reaches the remote object asynchronously with TF_ASYNC flags.
+ * @tc.type: FUNC
+ * @tc.require: NA
+ * @tc.precon:
+    1. NotifyChangeRemoteMock records the request code and option flags of each SendRequest call.
+    2. DataShareConnection exposes the dataShareProxy_ member and GetDataShareProxy returns the stored proxy.
+    3. GeneralControllerProviderImpl can be constructed with (connection, uri, token) and its NotifyChange
+       delegates to the DataShareProxy stored in the connection.
+ * @tc.step:
+    1. Create a NotifyChangeRemoteMock, a DataShareConnection bound to it, and store a DataShareProxy of the
+       mock into the connection.
+    2. Create a GeneralControllerProviderImpl with the connection, DATA_SHARE_URI and the mock remote.
+    3. Call NotifyChange with DATA_SHARE_URI, then check the request recorded by the mock.
+ * @tc.expect:
+    1. SendRequest was called exactly once with code CMD_NOTIFY_CHANGE.
+    2. The option flags equal MessageOption::TF_ASYNC (asynchronous transaction).
+ */
+HWTEST_F(DataShareProxyTest, DataShareProxy_NotifyChange_Test_003, TestSize.Level0)
+{
+    LOG_INFO("DataShareProxy_NotifyChange_Test_003::Start");
+
+    Uri uri(DATA_SHARE_URI);
+    std::u16string tokenString = u"OHOS.DataShare.IDataShare";
+    sptr<NotifyChangeRemoteMock> remote = new (std::nothrow) NotifyChangeRemoteMock(tokenString);
+    ASSERT_NE(remote, nullptr);
+    std::shared_ptr<DataShare::DataShareConnection> connection =
+        std::make_shared<DataShare::DataShareConnection>(uri, remote);
+    ASSERT_NE(connection, nullptr);
+    std::shared_ptr<DataShareProxy> tokenProxy = std::make_shared<DataShareProxy>(remote);
+    ASSERT_NE(tokenProxy, nullptr);
+    connection->dataShareProxy_ = tokenProxy;
+
+    auto generalCtl = std::make_shared<GeneralControllerProviderImpl>(connection, uri, remote);
+    ASSERT_NE(generalCtl, nullptr);
+    generalCtl->NotifyChange(uri);
+    EXPECT_EQ(remote->GetCallCount(), 1);
+    EXPECT_EQ(remote->GetLastCode(),
+        static_cast<uint32_t>(DistributedShare::DataShare::IDataShareInterfaceCode::CMD_NOTIFY_CHANGE));
+    EXPECT_EQ(remote->GetLastFlags(), static_cast<int32_t>(MessageOption::TF_ASYNC));
+
+    LOG_INFO("DataShareProxy_NotifyChange_Test_003::End");
 }
 }
 }

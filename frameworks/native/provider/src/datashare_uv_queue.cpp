@@ -27,7 +27,7 @@ namespace DataShare {
 using namespace std::chrono;
 constexpr int WAIT_TIME = 3;
 constexpr int SLEEP_TIME = 1;
-constexpr int TRY_TIMES = 2000;
+constexpr int CHECK_TIMEOUT = 2;
 static constexpr const char* TASK_DATASHAREUVQUEUE_TASKENTRY = "datashare.DataShareUVQueue";
 
 DataShareUvQueue::DataShareUvQueue(napi_env env)
@@ -140,12 +140,11 @@ void DataShareUvQueue::StsSyncCall(VoidFunc func, BoolFunc retFunc)
 void DataShareUvQueue::CheckFuncAndExec(BoolFunc retFunc)
 {
     if (retFunc) {
-        int tryTimes = TRY_TIMES;
-        while (retFunc() != true && tryTimes > 0) {
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(CHECK_TIMEOUT);
+        while (retFunc() != true && std::chrono::steady_clock::now() < deadline) {
             std::this_thread::sleep_for(std::chrono::milliseconds(SLEEP_TIME));
-            tryTimes--;
         }
-        if (tryTimes <= 0) {
+        if (retFunc() != true) {
             LOG_ERROR("function execute timeout.");
         }
     }
