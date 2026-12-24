@@ -584,7 +584,7 @@ bool DataShareProxy::NotifyChange(const Uri &uri)
     }
 
     MessageParcel reply;
-    MessageOption option;
+    MessageOption option(MessageOption::TF_ASYNC);
     int32_t result = Remote()->SendRequest(
         static_cast<uint32_t>(IDataShareInterfaceCode::CMD_NOTIFY_CHANGE), data, reply, option);
     if (result != ERR_NONE) {

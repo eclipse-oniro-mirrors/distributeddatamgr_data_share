@@ -31,6 +31,7 @@ group("unittest") {
     ":DataProxyHandleHolderTest",
     ":DataShareProxyTest",
     ":DataShareStubTest",
+    ":DataShareUvQueueTest",
     ":DatashareItypesUtilsTest",
     ":ErrorCodeTest",
     ":JoinTest",
@@ -507,6 +508,27 @@ ohos_unittest("ValueProxyTest") {
     "hilog:libhilog",
     "ipc:ipc_single",
     "kv_store:distributeddata_inner",
+  ]
+}
+
+ohos_unittest("DataShareUvQueueTest") {
+  module_out_path = "data_share/data_share/inner_tests"
+
+  include_dirs = [
+    "${datashare_base_path}/frameworks/native/common/include/",
+    "${datashare_base_path}/frameworks/native/provider/include/",
+  ]
+
+  sources = [
+    "./unittest/mediadatashare_test/src/datashare_uv_queue_test.cpp",
+    "${datashare_base_path}/frameworks/native/provider/src/datashare_uv_queue.cpp",
+  ]
+
+  external_deps = [
+    "c_utils:utils",
+    "eventhandler:libeventhandler",
+    "hilog:libhilog",
+    "napi:ace_napi",
   ]
 }
 
