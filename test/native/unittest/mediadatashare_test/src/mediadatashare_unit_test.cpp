@@ -2190,12 +2190,15 @@ HWTEST_F(MediaDataShareUnitTest, MediaDataShare_NotImplPredicates_Test_001, Test
        value is positive; call NotifyChange to trigger the observer.
     4. Create a DataSharePredicates with "name" = "Datashare_Observer_Test001", call Delete and verify the return value
        is positive; call NotifyChange again.
-    5. Call UnregisterObserver with the test URI and observer, then check the return value.
+    5. Wait for the observer to receive both notifications before unregistering, because NotifyChange is an async
+       transaction and an in-flight notification must not leak into the next test case.
+    6. Call UnregisterObserver with the test URI and observer, then check the return value.
  * @tc.expect:
     1. The RegisterObserver method returns 0 (indicating successful registration).
     2. The Insert method returns a positive ID, and the observer notification is triggered.
     3. The Delete method returns a positive value, and the observer notification is triggered.
-    4. The UnregisterObserver method returns 0 (indicating successful unregistration).
+    4. The observer receives both notifications within the timeout before unregistration.
+    5. The UnregisterObserver method returns 0 (indicating successful unregistration).
  */
 HWTEST_F(MediaDataShareUnitTest, MediaDataShare_Observer_001, TestSize.Level0)
 {
@@ -2218,6 +2221,7 @@ HWTEST_F(MediaDataShareUnitTest, MediaDataShare_Observer_001, TestSize.Level0)
     retVal = helper->Delete(uri, deletePredicates);
     EXPECT_GT(retVal, 0);
     helper->NotifyChange(uri);
+    EXPECT_TRUE(dataObserver->WaitForChangeCount(2));
     retVal = helper->UnregisterObserver(uri, dataObserver);
     EXPECT_EQ(retVal, 0);
     LOG_INFO("MediaDataShare_Observer_001 end");
@@ -2245,12 +2249,16 @@ HWTEST_F(MediaDataShareUnitTest, MediaDataShare_Observer_001, TestSize.Level0)
     4. Create a DataShareValuesBucket with "name" = "MediaDataShare_ReregisterObserver_001", call Insert and verify the
        return value is positive; call NotifyChange.
     5. Create a DataSharePredicates with the above name, call Delete and verify the return value is positive; call
-       NotifyChange; finally call UnregisterObserver and check it returns 0.
+       NotifyChange.
+    6. Wait for the observer to receive both notifications before unregistering, because NotifyChange is an async
+       transaction and an in-flight notification must not leak into the next test case.
+    7. Finally call UnregisterObserver and check it returns 0.
  * @tc.expect:
     1. The first RegisterObserver call returns 0 (successful registration).
     2. The second RegisterObserver call returns E_REGISTER_ERROR (re-registration failure).
     3. The Insert and Delete operations return positive values (normal execution).
-    4. The UnregisterObserver call returns 0 (successful unregistration).
+    4. The observer receives both notifications within the timeout before unregistration.
+    5. The UnregisterObserver call returns 0 (successful unregistration).
  */
 HWTEST_F(MediaDataShareUnitTest, MediaDataShare_ReregisterObserver_001, TestSize.Level0)
 {
@@ -2275,6 +2283,7 @@ HWTEST_F(MediaDataShareUnitTest, MediaDataShare_ReregisterObserver_001, TestSize
     retVal = helper->Delete(uri, deletePredicates);
     EXPECT_GT(retVal, 0);
     helper->NotifyChange(uri);
+    EXPECT_TRUE(dataObserver->WaitForChangeCount(2));
     retVal = helper->UnregisterObserver(uri, dataObserver);
     EXPECT_EQ(retVal, 0);
     LOG_INFO("MediaDataShare_ReregisterObserver_001 end");

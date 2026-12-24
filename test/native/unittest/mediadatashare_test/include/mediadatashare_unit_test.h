@@ -17,7 +17,9 @@
 #define MEDIA_DATASHARE_UNIT_TEST_H
 
 #include <gtest/gtest.h>
+#include <chrono>
 #include <condition_variable>
+#include <mutex>
 #include "data_ability_observer_interface.h"
 #include "datashare_helper.h"
 #include "data_ability_observer_stub.h"
@@ -55,7 +57,24 @@ public:
     void OnChange()
     {
         GTEST_LOG_(INFO) << "OnChange enter";
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            changeCount_++;
+        }
+        cv_.notify_all();
     }
+
+    bool WaitForChangeCount(int32_t expected, int64_t timeoutMillis = 2000)
+    {
+        std::unique_lock<std::mutex> lock(mutex_);
+        return cv_.wait_for(lock, std::chrono::milliseconds(timeoutMillis),
+            [this, expected]() { return changeCount_ >= expected; });
+    }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    int32_t changeCount_ = 0;
 };
 
 } // namespace Media
