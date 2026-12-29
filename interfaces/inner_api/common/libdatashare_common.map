@@ -17,6 +17,7 @@
     *DataShareJSUtils*;
     *DataSharePredicates*;
     *DataSharePredicatesVerify*;
+    *DataShareAbsResultSet*;
     *DataShareResultSet*;
     *DataShareValueObject*;
     *DataShareValuesBucket*;
