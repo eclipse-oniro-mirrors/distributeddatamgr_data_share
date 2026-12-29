@@ -56,7 +56,7 @@ MutliValue::Type parseValueTypeArray(const CValueType *array, int64_t size)
     CValueType value = array[0];
     switch (static_cast<int32_t>(value.tag)) {
         case DataShareValueObjectType::TYPE_INT: {
-            std::vector<int> arr(size);
+            std::vector<int64_t> arr(size);
             for (int64_t i = 0; i < size; ++i) {
                 arr[i] = array[i].integer;
             }
