@@ -17,6 +17,7 @@
 #define DATASHARE_I_SHARED_RESULT_SET_STUB_H
 #include <functional>
 #include <memory>
+#include <mutex>
 
 #include "safe_block_queue.h"
 #include "ishared_result_set.h"
@@ -42,6 +43,8 @@ protected:
 private:
     using Handler = int(ISharedResultSetStub::*)(MessageParcel &request, MessageParcel &reply);
     std::shared_ptr<DataShareResultSet> resultSet_;
+    // Serializes concurrent IPC requests on the same stub.
+    std::mutex requestMutex_;
     static constexpr Handler handlers[static_cast<uint32_t>(ResultCode::FUNC_BUTT)] {
         &ISharedResultSetStub::HandleGetRowCountRequest,
         &ISharedResultSetStub::HandleGetAllColumnNamesRequest,
