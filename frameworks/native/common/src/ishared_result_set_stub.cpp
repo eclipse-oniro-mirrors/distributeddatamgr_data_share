@@ -76,6 +76,7 @@ int ISharedResultSetStub::OnRemoteRequest(uint32_t code, OHOS::MessageParcel &da
         return IPCObjectStub::OnRemoteRequest(code, data, reply, option);
     }
     auto start = std::chrono::steady_clock::now();
+    std::lock_guard<std::mutex> lock(requestMutex_);
     int ret = (this->*handler)(data, reply);
     auto finish = std::chrono::steady_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(finish - start);
